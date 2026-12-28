@@ -1,9 +1,14 @@
 from django.urls import path
 from apps.dashboard import views
+from apps.dashboard import auth_views
 
 app_name = 'dashboard'
 
 urlpatterns = [
+    # Sign-in pages first: '<str:section>/' below would swallow them.
+    path('login/', auth_views.DashboardLoginView.as_view(), name='login'),
+    path('logout/', auth_views.DashboardLogoutView.as_view(), name='logout'),
+    path('password/', auth_views.DashboardPasswordChangeView.as_view(), name='password_change'),
     path('', views.DashboardView.as_view(), name='index'),
     path('reports/', views.ReportsView.as_view(), name='reports'),
     path('questions/create/', views.QuestionCreateView.as_view(), name='question_create'),

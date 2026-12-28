@@ -11,6 +11,25 @@ class RootsExamsAdminSite(AdminSite):
     index_title = 'Dashboard'
     index_template = 'admin/dashboard.html'
 
+    def has_permission(self, request):
+        # The Django admin is a technical back office for the owner only; staff use the dashboard.
+        return request.user.is_active and request.user.is_superuser
+
+    def login(self, request, extra_context=None):
+        """Sign-in happens on the dashboard's own page."""
+        from django.shortcuts import redirect
+        from django.urls import reverse
+        from django.utils.http import url_has_allowed_host_and_scheme, urlencode
+
+        target = request.GET.get('next') or reverse(f'{self.name}:index')
+        if not url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}):
+            target = '/admin/'
+        return redirect(f"{reverse('dashboard:login')}?{urlencode({'next': target})}")
+
+    def password_change(self, request, extra_context=None):
+        from django.shortcuts import redirect
+        return redirect('dashboard:password_change')
+
     def logout(self, request, extra_context=None):
         """Log out (POST only, for CSRF safety) and go straight back to the login form instead of
         Django's "Logged out" page. A plain visit to the logout address just returns to the dashboard."""
@@ -20,7 +39,7 @@ class RootsExamsAdminSite(AdminSite):
 
         if request.method == 'POST':
             auth_logout(request)
-            return redirect(f"{reverse(f'{self.name}:login')}?next=/admin/")
+            return redirect(f"{reverse('dashboard:login')}?next=/admin/")
         return redirect('/admin/')
 
     def each_context(self, request):

@@ -21,7 +21,7 @@ class DashboardAccessTests(TestCase):
     def test_dashboard_redirects_anonymous_to_login(self):
         response = self.client.get('/admin/')
         self.assertEqual(response.status_code, 302)
-        self.assertIn('/system-admin/login/', response.url)
+        self.assertTrue(response.url.startswith('/admin/login/'), response.url)
 
     def test_dashboard_loads_for_superuser(self):
         self.client.login(phone='+962790000001', password='admin123')
@@ -68,15 +68,57 @@ class DashboardLogoutTests(TestCase):
         client = Client()
         client.force_login(admin)
         page = client.get('/admin/').content.decode()
-        self.assertIn('method="post" action="/system-admin/logout/"', page)
-        self.assertNotIn('href="/system-admin/logout/"', page)
-        self.assertIn('/system-admin/password_change/', page)
-        self.assertEqual(client.get('/system-admin/password_change/').status_code, 200)
+        self.assertIn('method="post" action="/admin/logout/"', page)
+        self.assertNotIn('href="/admin/logout/"', page)
+        self.assertIn('/admin/password/', page)
+        self.assertEqual(client.get('/admin/password/').status_code, 200)
         # A plain visit does not log out (no CSRF-less logout) and does not show an error page.
-        self.assertRedirects(client.get('/system-admin/logout/'), '/admin/', fetch_redirect_response=False)
-        res = client.post('/system-admin/logout/')
-        self.assertRedirects(res, '/system-admin/login/?next=/admin/', fetch_redirect_response=False)
+        self.assertRedirects(client.get('/admin/logout/'), '/admin/', fetch_redirect_response=False)
+        res = client.post('/admin/logout/')
+        self.assertRedirects(res, '/admin/login/?next=/admin/', fetch_redirect_response=False)
         self.assertEqual(client.get('/admin/').status_code, 302)  # really logged out
+
+
+class DashboardLoginTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.staff = User.objects.create_user(phone='+962790000301', password='Str0ng-pass', email='s@t.com', is_staff=True)
+        self.student = User.objects.create_user(phone='+962790000302', password='Str0ng-pass', email='st@t.com')
+
+    def test_page_is_the_dashboard_one(self):
+        res = self.client.get('/admin/login/')
+        self.assertEqual(res.status_code, 200)
+        self.assertTemplateUsed(res, 'dashboard/auth/login.html')
+
+    def test_staff_signs_in_with_a_local_number(self):
+        res = self.client.post('/admin/login/', {'username': '0790000301', 'password': 'Str0ng-pass', 'next': '/admin/questions/'})
+        self.assertRedirects(res, '/admin/questions/', fetch_redirect_response=False)
+
+    def test_student_cannot_sign_in(self):
+        res = self.client.post('/admin/login/', {'username': '+962790000302', 'password': 'Str0ng-pass'})
+        self.assertEqual(res.status_code, 200)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_wrong_password_locks_after_five_tries(self):
+        for _ in range(5):
+            self.client.post('/admin/login/', {'username': '0790000301', 'password': 'nope'})
+        res = self.client.post('/admin/login/', {'username': '0790000301', 'password': 'Str0ng-pass'})
+        self.assertEqual(res.status_code, 200)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_old_django_login_redirects_here_and_django_admin_is_owner_only(self):
+        res = self.client.get('/system-admin/login/?next=/system-admin/')
+        self.assertTrue(res.url.startswith('/admin/login/'), res.url)
+        self.client.force_login(self.staff)
+        self.assertNotEqual(self.client.get('/system-admin/').status_code, 200)
+
+    def test_password_change(self):
+        self.client.force_login(self.staff)
+        res = self.client.post('/admin/password/', {'old_password': 'Str0ng-pass', 'new_password1': 'N3w-pass-xyz', 'new_password2': 'N3w-pass-xyz'})
+        self.assertRedirects(res, '/admin/', fetch_redirect_response=False)
+        self.staff.refresh_from_db()
+        self.assertTrue(self.staff.check_password('N3w-pass-xyz'))
 
 
 class DashboardRolesTests(TestCase):

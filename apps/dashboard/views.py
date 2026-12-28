@@ -42,8 +42,7 @@ def can(user, perm):
     return user.is_superuser or user.has_perm(perm)
 
 
-@method_decorator(staff_member_required, name='dispatch')
-class DashboardView(TemplateView):
+class DashboardView(StaffRequiredMixin, TemplateView):
     template_name = 'dashboard/index.html'
 
     def get_context_data(self, **kwargs):
@@ -130,8 +129,7 @@ class DashboardView(TemplateView):
         return round((passed / total) * 100, 1)
 
 
-@method_decorator(staff_member_required, name='dispatch')
-class ReportsView(TemplateView):
+class ReportsView(StaffRequiredMixin, TemplateView):
     template_name = 'dashboard/reports/index.html'
 
     def dispatch(self, request, *args, **kwargs):

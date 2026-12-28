@@ -1,0 +1,160 @@
+{% load static i18n %}{% get_current_language as LANGUAGE_CODE %}<!DOCTYPE html>
+<html lang="{{ LANGUAGE_CODE }}" dir="{% if LANGUAGE_CODE == 'en' %}ltr{% else %}rtl{% endif %}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{{ t.title }} | RootsExams</title>
+  <link rel="icon" href="{% static 'admin/img/logo.svg' %}" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'admin/css/admin.css' %}?v=8">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script>
+    (function () {
+      var theme = 'light';
+      try { theme = localStorage.getItem('theme') || 'light'; } catch (e) {}
+      document.documentElement.setAttribute('data-theme', theme);
+      document.documentElement.classList.add(theme === 'dark' ? 'dark' : 'light');
+    })();
+  </script>
+</head>
+<body class="min-h-screen bg-slate-50 font-sans text-slate-800 antialiased dark:bg-slate-950 dark:text-slate-100">
+  <div class="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
+
+    <!-- Brand panel -->
+    <aside class="relative hidden overflow-hidden bg-gradient-to-br from-[#1d63d8] via-[#123f9c] to-[#0b2a6f] p-12 text-white lg:flex lg:flex-col">
+      <div class="pointer-events-none absolute -top-24 -end-24 h-80 w-80 rounded-full bg-white/10 blur-2xl"></div>
+      <div class="pointer-events-none absolute -bottom-32 -start-16 h-96 w-96 rounded-full bg-sky-300/10 blur-3xl"></div>
+      <svg class="pointer-events-none absolute inset-0 h-full w-full opacity-[0.07]" aria-hidden="true">
+        <defs><pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.5" fill="#fff"/></pattern></defs>
+        <rect width="100%" height="100%" fill="url(#dots)"/>
+      </svg>
+
+      <div class="relative flex items-center gap-3">
+        <img src="{% static 'admin/img/logo.svg' %}" alt="" class="h-11 w-11 rounded-xl ring-1 ring-white/20">
+        <span class="text-xl font-bold tracking-tight">RootsExams</span>
+      </div>
+
+      <div class="relative mt-auto max-w-md">
+        <h1 class="text-4xl font-extrabold leading-tight">{{ t.panel_title }}</h1>
+        <p class="mt-4 text-lg leading-8 text-white/80">{{ t.panel_text }}</p>
+        <ul class="mt-8 space-y-3">
+          {% for role in t.roles %}
+          <li class="flex items-center gap-3 text-[15px] text-white/90">
+            <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/15"><i class="fa-solid fa-check text-xs"></i></span>
+            {{ role }}
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+
+      <p class="relative mt-12 text-sm text-white/50">© {% now "Y" %} RootsExams</p>
+    </aside>
+
+    <!-- Form -->
+    <main class="flex flex-col px-4 py-8 sm:px-8">
+      <div class="flex items-center justify-between">
+        <a href="/" class="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white">
+          <i class="fa-solid {% if LANGUAGE_CODE == 'en' %}fa-arrow-left{% else %}fa-arrow-right{% endif %} text-xs"></i> {{ t.back }}
+        </a>
+        <div class="flex items-center gap-2">
+          <form action="{% url 'set_language' %}" method="post">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <input type="hidden" name="language" value="{% if LANGUAGE_CODE == 'en' %}ar{% else %}en{% endif %}">
+            <button type="submit" class="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">
+              {% if LANGUAGE_CODE == 'en' %}العربية{% else %}English{% endif %}
+            </button>
+          </form>
+          <button type="button" id="theme-toggle" aria-label="Theme" class="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">
+            <span class="dark:hidden"><i class="fa-solid fa-moon"></i></span><span class="hidden dark:inline"><i class="fa-solid fa-sun"></i></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center py-10">
+        <div class="mb-8 flex items-center gap-3 lg:hidden">
+          <img src="{% static 'admin/img/logo.svg' %}" alt="" class="h-11 w-11 rounded-xl">
+          <span class="text-xl font-bold">RootsExams</span>
+        </div>
+
+        <h2 class="text-[28px] font-bold leading-tight text-slate-900 dark:text-white">{{ t.title }}</h2>
+        <p class="mt-2 text-[15px] text-slate-500 dark:text-slate-400">{{ t.subtitle }}</p>
+
+        {% if form.non_field_errors %}
+        <div role="alert" class="mt-6 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/40 dark:bg-rose-950/40 dark:text-rose-300">
+          <i class="fa-solid fa-circle-exclamation mt-0.5"></i>
+          <div>{% for e in form.non_field_errors %}<p>{{ e }}</p>{% endfor %}</div>
+        </div>
+        {% endif %}
+
+        <form method="post" id="login-form" class="mt-8 space-y-5" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ next }}">
+
+          <div>
+            <label for="id_username" class="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200">{{ t.phone }}</label>
+            <div class="relative">
+              <span class="pointer-events-none absolute inset-y-0 start-0 flex w-11 items-center justify-center text-slate-400"><i class="fa-solid fa-mobile-screen"></i></span>
+              <input type="text" name="username" id="id_username" value="{{ form.username.value|default:'' }}" required autofocus
+                     autocomplete="username" inputmode="tel" dir="ltr" placeholder="07XXXXXXXX"
+                     class="h-12 w-full rounded-xl border border-slate-200 bg-white pl-11 pr-4 text-[15px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#1d63d8] focus:ring-4 focus:ring-[#1d63d8]/15 rtl:pl-4 rtl:pr-11 rtl:text-right dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+            </div>
+            <p class="mt-1.5 text-xs text-slate-500 dark:text-slate-400">{{ t.phone_hint }}</p>
+            {% for e in form.username.errors %}<p class="mt-1.5 text-xs text-rose-600">{{ e }}</p>{% endfor %}
+          </div>
+
+          <div>
+            <label for="id_password" class="mb-2 block text-sm font-semibold text-slate-700 dark:text-slate-200">{{ t.password }}</label>
+            <div class="relative">
+              <span class="pointer-events-none absolute inset-y-0 start-0 flex w-11 items-center justify-center text-slate-400"><i class="fa-solid fa-lock"></i></span>
+              <input type="password" name="password" id="id_password" required autocomplete="current-password"
+                     class="h-12 w-full rounded-xl border border-slate-200 bg-white ps-11 pe-20 text-[15px] text-slate-900 outline-none transition focus:border-[#1d63d8] focus:ring-4 focus:ring-[#1d63d8]/15 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+              <button type="button" id="pw-toggle" data-show="{{ t.show }}" data-hide="{{ t.hide }}" aria-controls="id_password"
+                      class="absolute inset-y-1.5 end-1.5 rounded-lg px-3 text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-white">{{ t.show }}</button>
+            </div>
+            {% for e in form.password.errors %}<p class="mt-1.5 text-xs text-rose-600">{{ e }}</p>{% endfor %}
+          </div>
+
+          <button type="submit" id="login-submit" data-loading="{{ t.loading }}"
+                  class="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#1d63d8] text-[15px] font-bold text-white shadow-lg shadow-[#1d63d8]/25 transition hover:bg-[#1853b8] focus:outline-none focus-visible:ring-4 focus-visible:ring-[#1d63d8]/30 disabled:cursor-wait disabled:opacity-70">
+            <span>{{ t.submit }}</span>
+            <i class="fa-solid {% if LANGUAGE_CODE == 'en' %}fa-arrow-right{% else %}fa-arrow-left{% endif %} text-sm"></i>
+          </button>
+        </form>
+
+        <p class="mt-6 flex items-start gap-2 text-sm leading-6 text-slate-500 dark:text-slate-400">
+          <i class="fa-regular fa-circle-question mt-1"></i> {{ t.forgot }}
+        </p>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      var pw = document.getElementById('id_password');
+      var toggle = document.getElementById('pw-toggle');
+      toggle.addEventListener('click', function () {
+        var show = pw.type === 'password';
+        pw.type = show ? 'text' : 'password';
+        toggle.textContent = show ? toggle.dataset.hide : toggle.dataset.show;
+        pw.focus();
+      });
+      document.getElementById('login-form').addEventListener('submit', function () {
+        var btn = document.getElementById('login-submit');
+        btn.disabled = true;
+        btn.querySelector('span').textContent = btn.dataset.loading;
+      });
+      document.getElementById('theme-toggle').addEventListener('click', function () {
+        var dark = !document.documentElement.classList.contains('dark');
+        document.documentElement.classList.toggle('dark', dark);
+        document.documentElement.classList.toggle('light', !dark);
+        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+        try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) {}
+      });
+    })();
+  </script>
+</body>
+</html>
