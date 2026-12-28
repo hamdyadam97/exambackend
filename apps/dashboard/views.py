@@ -64,7 +64,7 @@ class DashboardView(StaffRequiredMixin, TemplateView):
             'packages': Package.objects.count(),
             'subscriptions': UserPackage.objects.count(),
             'active_subscriptions': UserPackage.objects.filter(
-                subscription_status=UserPackage.ACTIVE,
+                subscription_status=UserPackage.ACTIVE, deleted_at__isnull=True,
                 end_date__gte=today.date(),
             ).count(),
             'transactions': PaymentTransaction.objects.filter(is_success=True).count(),
@@ -168,7 +168,7 @@ class ReportsView(StaffRequiredMixin, TemplateView):
             'exams': ExamTrail.objects.count(),
             'subscriptions': UserPackage.objects.count(),
             'active_subscriptions': UserPackage.objects.filter(
-                subscription_status=UserPackage.ACTIVE,
+                subscription_status=UserPackage.ACTIVE, deleted_at__isnull=True,
                 end_date__gte=today.date(),
             ).count(),
             'revenue': PaymentTransaction.objects.filter(is_success=True).aggregate(

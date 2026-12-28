@@ -95,7 +95,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     def active_subscriptions(self):
         return self.user_packages.filter(
             subscription_status=1,
-            end_date__gte=timezone.now().date()
+            end_date__gte=timezone.now().date(),
+            deleted_at__isnull=True,  # a cancelled subscription opens nothing
         )
 
     def make_trial_subscription(self):

@@ -97,3 +97,17 @@ class ImportLegacyTests(TestCase):
         self.assertEqual(list(trail.sub_categories.all()), [self.sub])
         with self.assertRaises(Exception):
             self.run_import('--apply')  # runs once
+
+
+class CancelledSubscriptionTests(TestCase):
+    def test_cancelled_subscription_opens_nothing(self):
+        from django.utils import timezone
+        from apps.packages.access import access_scope
+        cat = Category.objects.create(name='X', level=1)
+        package = Package.objects.create(name='P', price=1, category=cat)
+        user = User.objects.create_user(phone='+962790000777', password='x12345678')
+        sub = UserPackage.objects.create(user=user, package=package, start_date='2026-01-01', end_date='2099-01-01', subscription_status=1)
+        self.assertEqual(access_scope(user).roots, {cat.pk})
+        sub.deleted_at = timezone.now()
+        sub.save()
+        self.assertEqual(access_scope(user).roots, set())
