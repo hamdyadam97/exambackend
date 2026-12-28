@@ -84,6 +84,19 @@ def norm(text):
     return re.sub(r'[\W_]+', '', str(text or '').lower())
 
 
+def ar_norm(text):
+    """Name key that ignores hamza forms, taa marbuta, spaces and punctuation."""
+    text = str(text or '')
+    for a, b in (('أ', 'ا'), ('إ', 'ا'), ('آ', 'ا'), ('ة', 'ه'), ('ى', 'ي'), ('ـ', '')):
+        text = text.replace(a, b)
+    return norm(text)
+
+
+def base_name(name):
+    """Package name without its period ("... - 30 يوم")."""
+    return ar_norm(re.sub(r'-?\s*\d+\s*(يوم|ايام|أيام|days|day)', ' ', str(name or ''), flags=re.I))
+
+
 def phone_of(row):
     digits = re.sub(r'\D', '', str(row.get('mobile') or ''))
     dial = re.sub(r'\D', '', str(row.get('dial_code') or ''))
@@ -250,14 +263,21 @@ class Command(BaseCommand):
         running = {u['package_id'] for u in ups if u['subscription_status'] == 1 and (d(u['end_date']) or date.min) >= today and not u['deleted_at']}
 
         by_name = collections.defaultdict(list)
-        for p in Package.objects.all():
-            by_name[p.name.strip()].append(p)
+        by_base = collections.defaultdict(set)
+        for p in Package.objects.filter(deleted_at__isnull=True):
+            by_name[ar_norm(p.name)].append(p)
+            if p.category_id:
+                by_base[base_name(p.name)].add(p.category_id)
+        categories = {c.pk: c for c in Category.objects.all()}
         level1 = {norm(c.name): c for c in Category.objects.filter(level=1)}
         level2 = collections.defaultdict(list)
         for c in Category.objects.filter(level=2).select_related('parent'):
             level2[norm(c.name)].append(c)
 
         def category_for(p):
+            same_family = by_base.get(base_name(p['name']), set())
+            if len(same_family) == 1:  # the new packages of the same exam (other periods) agree on a category
+                return categories[next(iter(same_family))]
             root = level1.get(norm(cats1.get(p['category_id'])))
             names = [subs[s]['name'] for s in pkg_subs.get(p['id'], []) if s in subs]
             if len(names) == 1:
@@ -271,7 +291,7 @@ class Command(BaseCommand):
         self.package_map = {}
         for pid in sorted(x for x in needed if x in old):
             p = old[pid]
-            same = by_name.get((p['name'] or '').strip(), [])
+            same = by_name.get(ar_norm(p['name']), [])
             if len(same) == 1:
                 self.package_map[pid] = same[0].pk
                 self.count('packages_matched_by_name')
@@ -513,6 +533,7 @@ class Command(BaseCommand):
         with gzip.open(f'{self.folder}/details.tsv.gz', 'rt', encoding='utf-8') as f:
             for line in f:
                 trail_id, qid, aid, correct, marked, created_at, updated_at = line.rstrip('\n').split('\t')
+                aid = int(aid) if aid and aid != '0' else None  # the old platform wrote 0 for "not answered"
                 trail = tmap.get(int(trail_id))
                 if not trail:
                     self.count('answers_skipped_no_trail')
@@ -526,7 +547,7 @@ class Command(BaseCommand):
                     self.count('answers_dropped_duplicate')
                     continue
                 seen.add(key)
-                answer = amap.get(int(aid)) if aid else None
+                answer = amap.get(aid) if aid else None
                 if aid and not answer:
                     self.count('answers_option_not_found_kept_result')
                 is_correct = None if correct == '' else correct == '1'
@@ -560,8 +581,11 @@ class Command(BaseCommand):
             total, correct = stats.get(e.pk, (0, 0))
             e.total_questions, e.correct_answers, e.wrong_answers = total, correct, total - correct
         ExamTrail.objects.bulk_update(created, ['total_questions', 'correct_answers', 'wrong_answers'], batch_size=2000)
+        # Attempts whose questions all left the bank would open empty: drop them.
         empty = [e.pk for e in created if not stats.get(e.pk)]
-        self.r['exam_trails_left_empty'] = len(empty)
+        ExamTrail.objects.filter(pk__in=empty).delete()
+        self.r['exam_trails_dropped_empty'] = len(empty)
+        self.r['exam_trails'] = len(created) - len(empty)
 
     # ------------------------------------------------------------------ report
     def print_report(self, path):
