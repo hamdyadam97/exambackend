@@ -1,174 +1,218 @@
 {% extends "dashboard/base.html" %}
 {% load i18n dashboard_tags %}
 
-{% block title %}{% if object.pk %}{% trans "Edit" %}{% else %}{% trans "Add" %}{% endif %} {% trans "Question" %}{% endblock %}
-{% block page_title %}{% if object.pk %}{% trans "Edit Question" %}{% else %}{% trans "Add Question" %}{% endif %}{% endblock %}
+{% block title %}{% if object.pk %}تعديل السؤال #{{ object.pk }}{% else %}سؤال جديد{% endif %}{% endblock %}
+{% block page_header %}{% endblock %}
 
 {% block content %}
-<div class="max-w-5xl mx-auto" x-data="{ tab: 'basic' }">
-  <!-- Header -->
-  <div class="admin-card rounded-2xl p-6 shadow-sm mb-6 flex items-center gap-4">
-    <div class="w-14 h-14 rounded-xl bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 flex items-center justify-center shrink-0">
-      <i class="fa-solid fa-circle-question text-2xl"></i>
-    </div>
+<form method="post" id="questionForm" x-data="questionForm()" @keydown.ctrl.enter.prevent="save('')" class="mx-auto max-w-5xl">
+  {% csrf_token %}
+  {{ answer_formset.management_form }}
+
+  <!-- Title -->
+  <div class="mb-6 flex flex-wrap items-center gap-3">
+    <a href="{{ list_url }}" class="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900" aria-label="رجوع"><i class="fa-solid fa-arrow-right rtl:rotate-0 ltr:rotate-180"></i></a>
     <div>
-      <h2 class="text-xl font-bold text-slate-800 dark:text-slate-100">
-        {% if object.pk %}{% trans "Edit Question" %} #{{ object.pk }}{% else %}{% trans "Add New Question" %}{% endif %}
-      </h2>
-      <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">{% trans "Create the question, answers, and mark the correct one." %}</p>
+      <h1 class="text-2xl font-bold text-slate-900 dark:text-white">{% if object.pk %}تعديل السؤال <span class="tabular-nums text-slate-400">#{{ object.pk }}</span>{% else %}سؤال جديد{% endif %}</h1>
+      {% if object.pk %}<p class="text-sm text-slate-500">{% question_path object %}</p>{% endif %}
     </div>
+    {% if object.pk and object.needs_review %}
+    <span class="ms-auto inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"><i class="fa-solid fa-flag"></i> يحتاج مراجعة</span>
+    {% endif %}
   </div>
 
-  <form method="post" class="admin-card rounded-2xl shadow-sm p-6 lg:p-8">
-    {% csrf_token %}
+  {% if form.non_field_errors or answer_formset.non_form_errors %}
+  <div class="mb-5 flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/40 dark:bg-rose-500/10 dark:text-rose-300">
+    <i class="fa-solid fa-circle-exclamation mt-0.5"></i>
+    <div>{% for e in form.non_field_errors %}<p>{{ e }}</p>{% endfor %}{% for e in answer_formset.non_form_errors %}<p>{{ e }}</p>{% endfor %}</div>
+  </div>
+  {% endif %}
 
-    {% if form.non_field_errors or answer_formset.non_field_errors %}
-      <div class="mb-6 rounded-xl bg-rose-50 dark:bg-rose-900/10 border border-rose-200 dark:border-rose-900/30 text-rose-700 dark:text-rose-300 px-5 py-4 text-sm flex items-start gap-3">
-        <i class="fa-solid fa-circle-exclamation mt-1"></i>
-        <div>{{ form.non_field_errors }} {{ answer_formset.non_field_errors }}</div>
-      </div>
-    {% endif %}
+  <div class="grid gap-5 lg:grid-cols-[1fr_320px]">
+    <div class="space-y-5">
+      <!-- 1. The question -->
+      <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 class="mb-3 flex items-center gap-2 font-bold text-slate-900 dark:text-white"><span class="flex h-6 w-6 items-center justify-center rounded-full bg-brand-600 text-xs text-white">1</span> السؤال</h2>
+        {{ form.text_question }}
+        {% if form.text_question.help_text %}<p class="mt-1.5 text-xs text-amber-700 dark:text-amber-400">{{ form.text_question.help_text }}</p>{% endif %}
+        {% for e in form.text_question.errors %}<p class="mt-1.5 text-sm text-rose-600">{{ e }}</p>{% endfor %}
 
-    <!-- Tabs -->
-    <div class="border-b border-slate-200 dark:border-slate-700 mb-6">
-      <nav class="flex gap-1 overflow-x-auto">
-        <button type="button" @click="tab = 'basic'" :class="tab === 'basic' ? 'border-brand-500 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'" class="px-4 py-3 text-sm font-medium border-b-2 whitespace-nowrap">
-          <i class="fa-solid fa-align-{% if LANGUAGE_CODE == 'ar' %}right{% else %}left{% endif %} me-1"></i>{% trans "Question" %}
-        </button>
-        <button type="button" @click="tab = 'categorization'" :class="tab === 'categorization' ? 'border-brand-500 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'" class="px-4 py-3 text-sm font-medium border-b-2 whitespace-nowrap">
-          <i class="fa-solid fa-folder-tree me-1"></i>{% trans "Categorization" %}
-        </button>
-        <button type="button" @click="tab = 'media'" :class="tab === 'media' ? 'border-brand-500 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'" class="px-4 py-3 text-sm font-medium border-b-2 whitespace-nowrap">
-          <i class="fa-solid fa-image me-1"></i>{% trans "Media & Display" %}
-        </button>
-        <button type="button" @click="tab = 'answers'" :class="tab === 'answers' ? 'border-brand-500 text-brand-600' : 'border-transparent text-slate-500 hover:text-slate-700'" class="px-4 py-3 text-sm font-medium border-b-2 whitespace-nowrap">
-          <i class="fa-solid fa-list-ol me-1"></i>{% trans "Answers" %}
-        </button>
-      </nav>
-    </div>
-
-    <!-- Tab 1: Question -->
-    <div x-show="tab === 'basic'" x-transition class="space-y-5">
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div class="md:col-span-2">
-          <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">{% trans "Question Text" %}</label>
-          {{ form.text_question }}
-          {% if form.text_question.errors %}<p class="mt-2 text-xs text-rose-600">{{ form.text_question.errors }}</p>{% endif %}
-        </div>
-        <div>
-          <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">{% trans "Hint" %}</label>
-          {{ form.hint }}
-        </div>
-        <div>
-          <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">{% trans "Time (minutes)" %}</label>
-          {{ form.time_minutes }}
-        </div>
-        <div class="md:col-span-2">
-          <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">{% trans "Notes / Explanation" %}</label>
-          {{ form.notes }}
-        </div>
-        <div>
-          <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">{% trans "Status" %}</label>
-          {{ form.status }}
-        </div>
-      </div>
-    </div>
-
-    <!-- Tab 2: Categorization -->
-    <div x-show="tab === 'categorization'" x-transition class="space-y-5">
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
-        <div>
-          <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">{% trans "Specialty / Category" %}</label>
-          {{ form.category }}
-        </div>
-        <div>
-          <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">{% trans "Sub Category" %}</label>
-          {{ form.sub_category }}
-        </div>
-        <div>
-          <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">{% trans "Sub-Sub Category" %}</label>
-          {{ form.sub_subcategory }}
-        </div>
-      </div>
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div>
-          <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">{% trans "Answer Type" %}</label>
-          {{ form.answer_type }}
-        </div>
-        <div>
-          <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">{% trans "Difficulty" %}</label>
-          {{ form.difficulty }}
-        </div>
-      </div>
-    </div>
-
-    <!-- Tab 3: Media & Display -->
-    <div x-show="tab === 'media'" x-transition class="space-y-5">
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <div>
-          <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">{% trans "Video Link" %}</label>
-          {{ form.video_link }}
-        </div>
-      </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <label class="flex items-center gap-3 admin-card rounded-xl p-4 cursor-pointer hover:border-brand-300 transition">
-          {{ form.show_answer_explanation }}
-          <span class="text-sm font-medium text-slate-700 dark:text-slate-200">{% trans "Show Explanation" %}</span>
-        </label>
-        <label class="flex items-center gap-3 admin-card rounded-xl p-4 cursor-pointer hover:border-brand-300 transition">
-          {{ form.show_hint }}
-          <span class="text-sm font-medium text-slate-700 dark:text-slate-200">{% trans "Show Hint" %}</span>
-        </label>
-        <label class="flex items-center gap-3 admin-card rounded-xl p-4 cursor-pointer hover:border-brand-300 transition">
-          {{ form.show_answer }}
-          <span class="text-sm font-medium text-slate-700 dark:text-slate-200">{% trans "Show Answer" %}</span>
-        </label>
-        <label class="flex items-center gap-3 admin-card rounded-xl p-4 cursor-pointer hover:border-brand-300 transition">
-          {{ form.show_video }}
-          <span class="text-sm font-medium text-slate-700 dark:text-slate-200">{% trans "Show Video" %}</span>
-        </label>
-      </div>
-    </div>
-
-    <!-- Tab 4: Answers -->
-    <div x-show="tab === 'answers'" x-transition class="space-y-5">
-      {{ answer_formset.management_form }}
-      <div class="space-y-4">
-        {% for answer_form in answer_formset.forms %}
-          <div class="admin-card rounded-xl p-5 transition hover:border-brand-300">
-            <div class="flex items-start gap-4">
-              <label class="flex flex-col items-center gap-1 pt-1 cursor-pointer min-w-20">
-                <span class="text-xs font-bold text-slate-500 dark:text-slate-400">{% trans "Correct" %}</span>
-                {{ answer_form.is_correct }}
-              </label>
-              <div class="flex-1">
-                <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">{% trans "Answer Text" %}</label>
-                {{ answer_form.answer_option }}
-                {% if answer_form.answer_option.errors %}<p class="mt-2 text-xs text-rose-600">{{ answer_form.answer_option.errors }}</p>{% endif %}
-              </div>
-              {% if answer_form.instance.pk %}
-                <label class="flex items-center gap-2 text-sm text-rose-600 cursor-pointer pt-8">
-                  {{ answer_form.DELETE }}
-                  <i class="fa-solid fa-trash"></i>
-                  <span>{% trans "Delete" %}</span>
-                </label>
-              {% endif %}
+        <div class="mt-4" x-data="{ url: '{{ form.question_image.value|default_if_none:''|escapejs }}', broken: false }">
+          <label for="{{ form.question_image.id_for_label }}" class="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200"><i class="fa-regular fa-image me-1 text-slate-400"></i> صورة السؤال <span class="font-normal text-slate-400">(رابط، اختياري)</span></label>
+          <input type="url" name="{{ form.question_image.html_name }}" id="{{ form.question_image.id_for_label }}" x-model="url" @input="broken = false" dir="ltr" placeholder="https://..." class="{{ form.question_image.field.widget.attrs.class }}">
+          {% for e in form.question_image.errors %}<p class="mt-1.5 text-sm text-rose-600">{{ e }}</p>{% endfor %}
+          <template x-if="url">
+            <div class="mt-3">
+              <img :src="url" @error="broken = true" @load="broken = false" x-show="!broken" class="max-h-56 rounded-xl border border-slate-200 dark:border-slate-700" alt="">
+              <p x-show="broken" class="text-sm text-rose-600"><i class="fa-solid fa-triangle-exclamation me-1"></i> الصورة مش بتفتح. اتأكد من الرابط.</p>
             </div>
-            {% for hidden in answer_form.hidden_fields %}{{ hidden }}{% endfor %}
+          </template>
+        </div>
+      </section>
+
+      <!-- 2. Options -->
+      <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div class="mb-3 flex items-center gap-2">
+          <h2 class="flex items-center gap-2 font-bold text-slate-900 dark:text-white"><span class="flex h-6 w-6 items-center justify-center rounded-full bg-brand-600 text-xs text-white">2</span> الاختيارات</h2>
+          <span class="text-sm text-slate-500">علّم الدايرة جنب الإجابة الصحيحة</span>
+        </div>
+        <div class="space-y-2.5">
+          {% for row in option_rows %}
+          {% with f=row.form %}
+          <div x-show="visible > {{ row.index }}" {% if row.index >= visible_options %}x-cloak{% endif %}
+               :class="correct === '{{ row.index }}' ? 'border-emerald-400 bg-emerald-50/60 ring-2 ring-emerald-400/30 dark:bg-emerald-500/10' : 'border-slate-200 dark:border-slate-700'"
+               class="flex items-start gap-3 rounded-xl border p-2.5 transition">
+            <label class="flex shrink-0 cursor-pointer items-center gap-2 pt-1.5" title="دي الإجابة الصحيحة">
+              <input type="radio" name="correct" value="{{ row.index }}" x-model="correct" class="h-5 w-5 accent-emerald-600">
+              <span class="flex h-7 w-7 items-center justify-center rounded-lg text-sm font-bold" :class="correct === '{{ row.index }}' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'">{{ row.letter }}</span>
+            </label>
+            <div class="min-w-0 flex-1">
+              <textarea name="{{ f.answer_option.html_name }}" id="{{ f.answer_option.id_for_label }}" rows="1" dir="auto" placeholder="اختيار {{ row.letter }}"
+                        x-init="grow($el)" @input="grow($el)"
+                        class="block w-full resize-none rounded-lg border-0 bg-transparent px-2 py-1.5 text-[15px] text-slate-900 outline-none placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-brand-500/30 dark:text-slate-100 dark:focus:bg-slate-800">{{ f.answer_option.value|default_if_none:'' }}</textarea>
+              {% if f.answer_option.help_text %}<p class="px-2 text-xs text-amber-700 dark:text-amber-400">{{ f.answer_option.help_text }}</p>{% endif %}
+              {% for e in f.answer_option.errors %}<p class="px-2 text-sm text-rose-600">{{ e }}</p>{% endfor %}
+            </div>
+            {% for hidden in f.hidden_fields %}{{ hidden }}{% endfor %}
           </div>
-        {% endfor %}
-      </div>
+          {% endwith %}
+          {% endfor %}
+        </div>
+        <div class="mt-3 flex items-center gap-4 text-sm">
+          <button type="button" x-show="visible < {{ option_rows|length }}" @click="visible++" class="font-semibold text-brand-600 hover:underline dark:text-brand-400"><i class="fa-solid fa-plus me-1"></i> اختيار كمان</button>
+          <span class="text-slate-400">عشان تشيل اختيار، امسح نصه.</span>
+        </div>
+      </section>
+
+      <!-- 3. Explanation -->
+      <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 class="mb-3 flex items-center gap-2 font-bold text-slate-900 dark:text-white"><span class="flex h-6 w-6 items-center justify-center rounded-full bg-brand-600 text-xs text-white">3</span> الشرح <span class="text-sm font-normal text-slate-400">(اختياري)</span></h2>
+        {{ form.notes }}
+        {% if form.notes.help_text %}<p class="mt-1.5 text-xs text-amber-700 dark:text-amber-400">{{ form.notes.help_text }}</p>{% endif %}
+        <label class="mt-3 flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">{{ form.show_answer_explanation }} إظهار الشرح للطالب بعد ما يجاوب</label>
+      </section>
+
+      <!-- More (rarely used) -->
+      <details class="group rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900" {% if form.hint.errors or form.video_link.errors or form.time_minutes.errors %}open{% endif %}>
+        <summary class="flex cursor-pointer list-none items-center gap-2 px-5 py-4 font-semibold text-slate-700 dark:text-slate-200">
+          <i class="fa-solid fa-chevron-left text-xs text-slate-400 transition group-open:-rotate-90 ltr:rotate-180"></i> إعدادات إضافية <span class="text-sm font-normal text-slate-400">(تلميح، فيديو، وقت)</span>
+        </summary>
+        <div class="grid gap-4 border-t border-slate-100 p-5 md:grid-cols-2 dark:border-slate-800">
+          <div class="md:col-span-2">
+            <label class="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">{{ form.hint.label }}</label>{{ form.hint }}
+            <label class="mt-2 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">{{ form.show_hint }} إظهار التلميح</label>
+          </div>
+          <div>
+            <label class="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">{{ form.video_link.label }}</label>{{ form.video_link }}
+            {% for e in form.video_link.errors %}<p class="mt-1 text-sm text-rose-600">{{ e }}</p>{% endfor %}
+            <label class="mt-2 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">{{ form.show_video }} إظهار الفيديو</label>
+          </div>
+          <div>
+            <label class="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">{{ form.time_minutes.label }}</label>{{ form.time_minutes }}
+            {% for e in form.time_minutes.errors %}<p class="mt-1 text-sm text-rose-600">{{ e }}</p>{% endfor %}
+          </div>
+        </div>
+      </details>
     </div>
 
-    <!-- Actions -->
-    <div class="flex items-center justify-end gap-3 pt-6 mt-8 border-t border-slate-100 dark:border-slate-700">
-      <a href="{% url 'dashboard:list' 'questions' %}" class="px-5 py-3 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium transition">
-        {% trans "Cancel" %}
-      </a>
-      <button type="submit" class="px-5 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-sm font-medium shadow-sm transition inline-flex items-center gap-2">
-        <i class="fa-solid fa-floppy-disk"></i> {% trans "Save Question" %}
-      </button>
+    <!-- Side: classification and status -->
+    <aside class="space-y-5 lg:sticky lg:top-20 lg:self-start">
+      <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 class="mb-3 flex items-center gap-2 font-bold text-slate-900 dark:text-white"><span class="flex h-6 w-6 items-center justify-center rounded-full bg-brand-600 text-xs text-white">4</span> التصنيف</h2>
+        <div class="space-y-3">
+          <div>
+            <label class="mb-1 block text-sm font-semibold text-slate-700 dark:text-slate-200">الامتحان</label>
+            <select name="{{ form.category.html_name }}" x-model="exam" @change="spec = ''; subj = ''" class="{{ form.category.field.widget.attrs.class }}">
+              <option value="">اختار الامتحان</option>
+              <template x-for="c in level(1)" :key="c.id"><option :value="String(c.id)" x-text="c.name" :selected="String(c.id) === exam"></option></template>
+            </select>
+            {% for e in form.category.errors %}<p class="mt-1 text-sm text-rose-600">{{ e }}</p>{% endfor %}
+          </div>
+          <div>
+            <label class="mb-1 block text-sm font-semibold text-slate-700 dark:text-slate-200">التخصص</label>
+            <select name="{{ form.sub_category.html_name }}" x-model="spec" @change="subj = ''" :disabled="!exam" class="{{ form.sub_category.field.widget.attrs.class }} disabled:opacity-50">
+              <option value="" x-text="exam ? 'اختار التخصص' : 'اختار الامتحان الأول'"></option>
+              <template x-for="c in level(2, exam)" :key="c.id"><option :value="String(c.id)" x-text="c.name" :selected="String(c.id) === spec"></option></template>
+            </select>
+            {% for e in form.sub_category.errors %}<p class="mt-1 text-sm text-rose-600">{{ e }}</p>{% endfor %}
+          </div>
+          <div>
+            <label class="mb-1 block text-sm font-semibold text-slate-700 dark:text-slate-200">المادة</label>
+            <select name="{{ form.sub_subcategory.html_name }}" x-model="subj" :disabled="!spec" class="{{ form.sub_subcategory.field.widget.attrs.class }} disabled:opacity-50">
+              <option value="" x-text="spec ? 'اختار المادة' : 'اختار التخصص الأول'"></option>
+              <template x-for="c in level(3, spec)" :key="c.id"><option :value="String(c.id)" x-text="c.name" :selected="String(c.id) === subj"></option></template>
+            </select>
+            {% for e in form.sub_subcategory.errors %}<p class="mt-1 text-sm text-rose-600">{{ e }}</p>{% endfor %}
+          </div>
+          <div>
+            <label class="mb-1 block text-sm font-semibold text-slate-700 dark:text-slate-200">الصعوبة</label>
+            <div class="grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1 text-sm dark:bg-slate-800">
+              {% for value, label in form.difficulty.field.choices %}
+              <label class="cursor-pointer">
+                <input type="radio" name="{{ form.difficulty.html_name }}" value="{{ value }}" class="peer sr-only" {% if form.difficulty.value|default_if_none:''|stringformat:'s' == value|stringformat:'s' %}checked{% endif %}>
+                <span class="block rounded-lg py-1.5 text-center text-slate-600 peer-checked:bg-white peer-checked:font-bold peer-checked:text-slate-900 peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-brand-500 dark:text-slate-300 dark:peer-checked:bg-slate-900 dark:peer-checked:text-white">{% if value == '' %}—{% else %}{{ label }}{% endif %}</span>
+              </label>
+              {% endfor %}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <h2 class="mb-3 flex items-center gap-2 font-bold text-slate-900 dark:text-white"><span class="flex h-6 w-6 items-center justify-center rounded-full bg-brand-600 text-xs text-white">5</span> الحالة</h2>
+        <div class="space-y-2">
+          {% for value, label in form.status.field.choices %}
+          <label class="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 px-3 py-2.5 text-sm has-[:checked]:border-brand-400 has-[:checked]:bg-brand-50 dark:border-slate-700 dark:has-[:checked]:bg-brand-500/10">
+            <input type="radio" name="{{ form.status.html_name }}" value="{{ value }}" class="h-4 w-4 accent-[#1d63d8]" {% if form.status.value|stringformat:'s' == value|stringformat:'s' %}checked{% endif %}>
+            {{ label }}
+          </label>
+          {% endfor %}
+        </div>
+        <div class="mt-4 space-y-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">{{ form.needs_review }} يحتاج مراجعة</label>
+          <label class="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-200">{{ form.keep_answer_order }} <span>ترتيب الاختيارات ثابت <span class="block text-xs text-slate-400">لو فيه "All of the above" أو "Both A and B"</span></span></label>
+          <div>
+            <label class="mb-1 mt-2 block text-xs font-semibold text-slate-500">ملاحظة المراجعة</label>
+            {{ form.review_note }}
+          </div>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <!-- Save bar -->
+  <div class="sticky bottom-0 z-10 -mx-4 mt-6 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95 lg:mx-0 lg:rounded-2xl lg:border">
+    <div class="flex flex-wrap items-center gap-2">
+      <input type="hidden" name="next" x-ref="next">
+      <button type="button" @click="save('')" class="inline-flex h-11 items-center gap-2 rounded-xl bg-brand-600 px-5 text-sm font-bold text-white shadow-sm hover:bg-brand-700"><i class="fa-solid fa-check"></i> حفظ</button>
+      {% if can_add_question %}
+      <button type="button" @click="save('add')" class="inline-flex h-11 items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-5 text-sm font-bold text-brand-700 hover:bg-brand-100 dark:border-brand-800 dark:bg-brand-500/10 dark:text-brand-300"><i class="fa-solid fa-plus"></i> حفظ وأضف سؤال تاني</button>
+      {% endif %}
+      <button type="button" @click="save('stay')" class="hidden h-11 items-center px-3 text-sm font-semibold text-slate-600 hover:text-slate-900 sm:inline-flex dark:text-slate-300">حفظ وكمّل هنا</button>
+      <a href="{{ list_url }}" class="ms-auto inline-flex h-11 items-center px-3 text-sm font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white">إلغاء</a>
+      <span class="hidden text-xs text-slate-400 md:inline">Ctrl + Enter = حفظ</span>
     </div>
-  </form>
-</div>
+  </div>
+</form>
 {% endblock content %}
+
+{% block extra_js %}
+{{ category_tree|json_script:"category-tree" }}
+<script>
+  const CATEGORY_TREE = JSON.parse(document.getElementById('category-tree').textContent);
+  function questionForm() {
+    return {
+      visible: {{ visible_options }},
+      correct: '{{ correct }}',
+      exam: '{{ form.category.value|default_if_none:"" }}',
+      spec: '{{ form.sub_category.value|default_if_none:"" }}',
+      subj: '{{ form.sub_subcategory.value|default_if_none:"" }}',
+      level(n, parent) {
+        return CATEGORY_TREE.filter(c => c.level === n && (parent === undefined || String(c.parent_id) === String(parent)));
+      },
+      grow(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; },
+      save(next) { this.$refs.next.value = next; this.$root.requestSubmit ? this.$root.requestSubmit() : this.$root.submit(); },
+    };
+  }
+</script>
+{% endblock %}

@@ -1,67 +1,48 @@
 {% load i18n %}
-<header class="admin-header h-16 border-b px-4 lg:px-8 flex items-center justify-between sticky top-0 z-30">
-  <div class="flex items-center gap-4">
-    <button @click="mobileOpen = true" class="lg:hidden text-slate-500 hover:text-slate-700 dark:text-slate-300">
-      <i class="fa-solid fa-bars text-xl"></i>
-    </button>
-  </div>
+<header class="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90 lg:px-8">
+  <button type="button" @click="mobileOpen = true" class="flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 lg:hidden" aria-label="Menu">
+    <i class="fa-solid fa-bars text-lg"></i>
+  </button>
 
-  <div class="flex items-center gap-3 lg:gap-5">
-    <!-- Global search -->
-    <form action="{% url 'dashboard:index' %}" method="get" class="hidden md:flex items-center relative">
-      <i class="fa-solid fa-magnifying-glass absolute ms-3 text-slate-400"></i>
-      <input type="search" name="q" placeholder="{% trans 'Search...' %}"
-             class="admin-input bg-slate-100 dark:bg-slate-800 border border-transparent rounded-lg ps-10 pe-4 py-2 text-sm w-64 transition">
+  {% if perms.exams.view_question %}
+  <form action="{% url 'dashboard:list' 'questions' %}" method="get" class="relative hidden w-full max-w-md md:block">
+    <i class="fa-solid fa-magnifying-glass pointer-events-none absolute inset-y-0 start-3.5 my-auto h-4 text-sm text-slate-400"></i>
+    <input type="search" name="q" placeholder="{% if LANGUAGE_CODE == 'en' %}Search questions by text or number…{% else %}دوّر على سؤال بالنص أو بالرقم…{% endif %}"
+           class="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 ps-10 pe-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:ring-4 focus:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+  </form>
+  {% endif %}
+
+  <div class="ms-auto flex items-center gap-1.5">
+    <form action="{% url 'set_language' %}" method="post">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <input type="hidden" name="language" value="{% if LANGUAGE_CODE == 'en' %}ar{% else %}en{% endif %}">
+      <button type="submit" class="h-10 rounded-lg px-3 text-sm font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">
+        {% if LANGUAGE_CODE == 'en' %}العربية{% else %}English{% endif %}
+      </button>
     </form>
-
-    <!-- Theme toggle -->
-    <button @click="toggleTheme()" class="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700">
+    <button type="button" @click="toggleTheme()" class="flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800" aria-label="Theme">
       <i class="fa-solid" :class="theme === 'dark' ? 'fa-sun' : 'fa-moon'"></i>
     </button>
 
-    <!-- Language switch -->
-    <form action="{% url 'set_language' %}" method="post" class="hidden sm:block">
-      {% csrf_token %}
-      <input type="hidden" name="next" value="{{ request.path }}">
-      <select name="language" onchange="this.form.submit()"
-              class="admin-input bg-slate-100 dark:bg-slate-800 border border-transparent rounded-lg px-2 py-2 text-sm cursor-pointer">
-        <option value="ar" {% if LANGUAGE_CODE == 'ar' %}selected{% endif %}>العربية</option>
-        <option value="en" {% if LANGUAGE_CODE == 'en' %}selected{% endif %}>English</option>
-      </select>
-    </form>
-
-    <!-- Notifications -->
-    <button class="relative w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700">
-      <i class="fa-regular fa-bell"></i>
-      <span class="absolute top-2 end-2 w-2 h-2 bg-red-500 rounded-full"></span>
-    </button>
-
-    <!-- User menu -->
-    <div class="relative" x-data="{ open: false }" @click.away="open = false">
-      <button @click="open = !open" class="flex items-center gap-2 focus:outline-none">
-        <div class="w-9 h-9 rounded-full bg-brand-100 dark:bg-brand-900 text-brand-700 dark:text-brand-300 flex items-center justify-center font-bold text-sm">
-          {{ request.user.first_name|default:request.user.email|default:"A"|first }}
-        </div>
-        <span class="hidden lg:block text-sm font-medium text-slate-700 dark:text-slate-200">{{ request.user.full_name|default:request.user.email|default:request.user.phone }}</span>
-        <i class="fa-solid fa-chevron-down text-xs text-slate-400 hidden lg:block"></i>
+    <div class="relative" x-data="{ open: false }" @click.outside="open = false">
+      <button type="button" @click="open = !open" class="flex h-10 items-center gap-2 rounded-lg px-2 hover:bg-slate-100 dark:hover:bg-slate-800">
+        <span class="flex h-8 w-8 items-center justify-center rounded-full bg-brand-100 text-sm font-bold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">{{ request.user.first_name|default:request.user.phone|first|upper }}</span>
+        <i class="fa-solid fa-chevron-down text-[10px] text-slate-400"></i>
       </button>
-      <div x-show="open" x-transition class="absolute {% if LANGUAGE_CODE == 'ar' %}left-0{% else %}right-0{% endif %} mt-2 w-48 admin-card rounded-xl shadow-lg border py-1 z-50">
-        {% if perms.users.change_user %}<a href="{% url 'dashboard:update' section='users' pk=request.user.pk %}" class="block px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700">
-          <i class="fa-regular fa-user me-2"></i>{% trans "Profile" %}
-        </a>{% endif %}
-        {% if perms.content.view_setting %}<a href="{% url 'dashboard:list' section='settings' %}" class="block px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700">
-          <i class="fa-solid fa-sliders me-2"></i>{% trans "Settings" %}
-        </a>{% endif %}
-        <a href="{% url 'dashboard:password_change' %}" class="block px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700">
-          <i class="fa-solid fa-key me-2"></i>{% trans "Change password" %}
-        </a>
-        <div class="border-t border-slate-200 dark:border-slate-700 my-1"></div>
-        {# Django only logs out on POST (a GET to the logout URL answers 405). #}
-        <form method="post" action="{% url 'dashboard:logout' %}">
+      <div x-show="open" x-cloak x-transition class="absolute end-0 mt-2 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+        <p class="truncate border-b border-slate-100 px-4 py-2.5 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">{{ request.user.phone }}</p>
+        {% if perms.users.change_user %}
+        <a href="{% url 'dashboard:update' section='users' pk=request.user.pk %}" class="flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800"><i class="fa-regular fa-user w-4"></i> {% if LANGUAGE_CODE == 'en' %}My account{% else %}حسابي{% endif %}</a>
+        {% endif %}
+        {% if perms.content.view_setting %}
+        <a href="{% url 'dashboard:list' section='settings' %}" class="flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800"><i class="fa-solid fa-sliders w-4"></i> {% if LANGUAGE_CODE == 'en' %}Settings{% else %}الإعدادات{% endif %}</a>
+        {% endif %}
+        <a href="{% url 'dashboard:password_change' %}" class="flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800"><i class="fa-solid fa-key w-4"></i> {% if LANGUAGE_CODE == 'en' %}Change password{% else %}تغيير كلمة المرور{% endif %}</a>
+        <a href="/" class="flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800"><i class="fa-solid fa-globe w-4"></i> {% if LANGUAGE_CODE == 'en' %}Open the website{% else %}فتح الموقع{% endif %}</a>
+        <form method="post" action="{% url 'dashboard:logout' %}" class="border-t border-slate-100 dark:border-slate-800">
           {% csrf_token %}
-          <button type="submit" class="block w-full px-4 py-2 text-start text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20">
-            <i class="fa-solid fa-arrow-right-from-bracket me-2"></i>{% trans "Logout" %}
-          </button>
+          <button type="submit" class="flex w-full items-center gap-2 px-4 py-2.5 text-start text-sm text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10"><i class="fa-solid fa-arrow-right-from-bracket w-4"></i> {% if LANGUAGE_CODE == 'en' %}Sign out{% else %}تسجيل الخروج{% endif %}</button>
         </form>
       </div>
     </div>

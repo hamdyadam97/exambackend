@@ -1,153 +1,99 @@
-from apps.users.models import User, UserProfile, OtpRequest, PasswordResetToken, AuditLog
-from apps.content.models import (
-    Category, QuestionsTopic, ExamSection, Blog, Testimonial,
-    Notification, NotificationReceipt, AppInfo, ContactMessage,
-    SupportRequest, AiInstruction, Setting,
-)
-from apps.exams.models import (
-    Question, Answer, QuestionTopic, ExamSectionLink,
-    ExamTrail, ExamTrialDetail,
-    ExamTrailCategoryLink, ExamTrailSubCategoryLink,
-    ExamTrailSubSubCategoryLink, ExamTrailSectionLink, ExamTrailTopicLink,
-)
-from apps.packages.models import (
-    Package, UserPackage, DiscountCode,
-)
-from apps.payments.models import (
-    PaymentType, PaymentTransaction, MoneyLog,
-    PaymentCardToken, Invoice,
-)
+"""Sidebar: grouped by the job people do, every item filtered by the user's permissions."""
 
-SECTION_ICONS = {
-    'users': 'fa-users',
-    'profiles': 'fa-id-card',
-    'otp_requests': 'fa-mobile-alt',
-    'reset_tokens': 'fa-key',
-    'audit_logs': 'fa-history',
-    'categories': 'fa-folder-tree',
-    'topics': 'fa-tags',
-    'sections': 'fa-layer-group',
-    'blogs': 'fa-blog',
-    'testimonials': 'fa-star',
-    'ai_instructions': 'fa-robot',
-    'app_info': 'fa-mobile-screen',
-    'contact_messages': 'fa-envelope',
-    'questions': 'fa-circle-question',
-    'answers': 'fa-list-ol',
-    'question_topics': 'fa-link',
-    'exam_section_links': 'fa-puzzle-piece',
-    'exam_trails': 'fa-route',
-    'exam_trail_details': 'fa-circle-info',
-    'exam_trail_categories': 'fa-sitemap',
-    'exam_trail_subcategories': 'fa-diagram-project',
-    'exam_trail_subsubcategories': 'fa-network-wired',
-    'exam_trail_sections': 'fa-columns',
-    'exam_trail_topics': 'fa-hashtag',
-    'packages': 'fa-box-open',
-    'subscriptions': 'fa-credit-card',
-    'discount_codes': 'fa-percent',
-    'payment_types': 'fa-wallet',
-    'transactions': 'fa-money-bill-transfer',
-    'money_logs': 'fa-coins',
-    'card_tokens': 'fa-credit-card',
-    'invoices': 'fa-file-invoice-dollar',
-    'notifications': 'fa-bell',
-    'notification_receipts': 'fa-envelope-open-text',
-    'support': 'fa-headset',
-    'settings': 'fa-sliders',
+# section -> (Arabic name, English name, icon)
+SECTIONS = {
+    'questions': ('الأسئلة', 'Questions', 'fa-circle-question'),
+    'categories': ('التصنيفات', 'Categories', 'fa-folder-tree'),
+    'sections': ('أقسام المواد', 'Subject sections', 'fa-layer-group'),
+    'topics': ('المواضيع', 'Topics', 'fa-tags'),
+    'users': ('الطلاب والحسابات', 'Students & accounts', 'fa-users'),
+    'subscriptions': ('الاشتراكات', 'Subscriptions', 'fa-id-card'),
+    'exam_trails': ('امتحانات الطلاب', 'Student exams', 'fa-file-pen'),
+    'packages': ('الباقات', 'Packages', 'fa-box-open'),
+    'discount_codes': ('أكواد الخصم', 'Discount codes', 'fa-percent'),
+    'transactions': ('المدفوعات', 'Payments', 'fa-money-bill-transfer'),
+    'invoices': ('الفواتير', 'Invoices', 'fa-file-invoice-dollar'),
+    'support': ('طلبات الدعم', 'Support requests', 'fa-headset'),
+    'contact_messages': ('رسائل التواصل', 'Contact messages', 'fa-envelope'),
+    'notifications': ('الإشعارات', 'Notifications', 'fa-bell'),
+    'blogs': ('المقالات', 'Articles', 'fa-newspaper'),
+    'testimonials': ('آراء الطلاب', 'Testimonials', 'fa-star'),
+    'settings': ('الإعدادات', 'Settings', 'fa-sliders'),
+    'app_info': ('إصدارات التطبيق', 'App versions', 'fa-mobile-screen'),
+    'ai_instructions': ('تعليمات الذكاء الاصطناعي', 'AI instructions', 'fa-robot'),
+    # Technical tables: owner only, under "Advanced".
+    'profiles': ('ملفات الطلاب', 'Student profiles', 'fa-address-card'),
+    'answers': ('الاختيارات', 'Answer options', 'fa-list-ol'),
+    'question_topics': ('ربط الأسئلة بالمواضيع', 'Question topics', 'fa-link'),
+    'exam_section_links': ('ربط الأسئلة بالأقسام', 'Question sections', 'fa-puzzle-piece'),
+    'exam_trail_details': ('إجابات الطلاب', 'Student answers', 'fa-circle-info'),
+    'exam_trail_categories': ('امتحانات ← امتحان', 'Trail exams', 'fa-sitemap'),
+    'exam_trail_subcategories': ('امتحانات ← تخصص', 'Trail specialties', 'fa-diagram-project'),
+    'exam_trail_subsubcategories': ('امتحانات ← مادة', 'Trail subjects', 'fa-network-wired'),
+    'exam_trail_sections': ('امتحانات ← قسم', 'Trail sections', 'fa-columns'),
+    'exam_trail_topics': ('امتحانات ← موضوع', 'Trail topics', 'fa-hashtag'),
+    'payment_types': ('طرق الدفع', 'Payment types', 'fa-wallet'),
+    'money_logs': ('سجل الأموال', 'Money log', 'fa-coins'),
+    'card_tokens': ('البطاقات المحفوظة', 'Saved cards', 'fa-credit-card'),
+    'notification_receipts': ('قراءة الإشعارات', 'Notification reads', 'fa-envelope-open-text'),
+    'otp_requests': ('رموز التحقق', 'OTP codes', 'fa-mobile-alt'),
+    'reset_tokens': ('رموز استعادة كلمة المرور', 'Reset tokens', 'fa-key'),
+    'audit_logs': ('سجل العمليات', 'Audit log', 'fa-history'),
 }
 
-MENU_GROUPS = {
-    'dashboard': {
-        'label': 'Dashboard',
-        'label_ar': 'نظرة عامة',
-        'icon': 'fa-chart-pie',
-        'sections': [],
-    },
-    'users': {
-        'label': 'Users',
-        'label_ar': 'المستخدمين',
-        'icon': 'fa-users',
-        'sections': ['users', 'profiles', 'otp_requests', 'reset_tokens', 'audit_logs'],
-    },
-    'content': {
-        'label': 'Content',
-        'label_ar': 'المحتوى',
-        'icon': 'fa-newspaper',
-        'sections': ['categories', 'topics', 'sections', 'blogs', 'testimonials', 'ai_instructions', 'app_info', 'contact_messages'],
-    },
-    'exams': {
-        'label': 'Question bank & exams',
-        'label_ar': 'بنك الأسئلة والامتحانات',
-        'icon': 'fa-graduation-cap',
-        'sections': [
-            'questions', 'answers', 'question_topics', 'exam_section_links',
-            'exam_trails', 'exam_trail_details',
-            'exam_trail_categories', 'exam_trail_subcategories',
-            'exam_trail_subsubcategories', 'exam_trail_sections', 'exam_trail_topics',
-        ],
-    },
-    'commerce': {
-        'label': 'Commerce',
-        'label_ar': 'التجارة',
-        'icon': 'fa-cart-shopping',
-        'sections': ['packages', 'subscriptions', 'discount_codes'],
-    },
-    'payments': {
-        'label': 'Payments',
-        'label_ar': 'المدفوعات',
-        'icon': 'fa-money-bill-wave',
-        'sections': ['payment_types', 'transactions', 'money_logs', 'card_tokens', 'invoices'],
-    },
-    'reports': {
-        'label': 'Reports',
-        'label_ar': 'التقارير',
-        'icon': 'fa-chart-line',
-        'sections': [],
-    },
-    'system': {
-        'label': 'System',
-        'label_ar': 'النظام',
-        'icon': 'fa-gears',
-        'sections': ['notifications', 'notification_receipts', 'support', 'settings'],
-    },
-}
+MENU_GROUPS = [
+    ('bank', 'بنك الأسئلة', 'Question bank', ['questions', 'categories', 'sections', 'topics']),
+    ('students', 'الطلاب', 'Students', ['users', 'subscriptions', 'exam_trails']),
+    ('sales', 'المبيعات', 'Sales', ['packages', 'discount_codes', 'transactions', 'invoices']),
+    ('inbox', 'التواصل', 'Inbox', ['support', 'contact_messages', 'notifications']),
+    ('content', 'محتوى الموقع', 'Website content', ['blogs', 'testimonials']),
+    ('system', 'الإعدادات', 'Settings', ['settings', 'app_info', 'ai_instructions']),
+    ('advanced', 'متقدم', 'Advanced', [
+        'profiles', 'answers', 'question_topics', 'exam_section_links', 'exam_trail_details',
+        'exam_trail_categories', 'exam_trail_subcategories', 'exam_trail_subsubcategories',
+        'exam_trail_sections', 'exam_trail_topics', 'payment_types', 'money_logs', 'card_tokens',
+        'notification_receipts', 'otp_requests', 'reset_tokens', 'audit_logs',
+    ]),
+]
 
-SECTION_TO_GROUP = {}
-for group_key, group in MENU_GROUPS.items():
-    for section in group['sections']:
-        SECTION_TO_GROUP[section] = group_key
+
+def section_label(section, lang='ar'):
+    entry = SECTIONS.get(section)
+    if not entry:
+        return section
+    return entry[1] if lang.startswith('en') else entry[0]
+
+
+def section_icon(section):
+    return SECTIONS.get(section, (None, None, 'fa-circle'))[2]
+
+
+def can_view(user, section):
+    from apps.dashboard.registry import DASHBOARD_MODELS
+
+    config = DASHBOARD_MODELS.get(section)
+    if not config:
+        return False
+    meta = config['model']._meta
+    return user.is_superuser or user.has_perm(f'{meta.app_label}.view_{meta.model_name}')
 
 
 def get_menu_groups(request):
-    """Build grouped menu filtered by the user's view permissions."""
-    from apps.dashboard.registry import DASHBOARD_MODELS
+    from django.utils.translation import get_language
 
+    user = request.user
+    lang = get_language() or 'ar'
     groups = []
-    for key, group in MENU_GROUPS.items():
-        items = []
-        for section in group['sections']:
-            config = DASHBOARD_MODELS.get(section)
-            if not config:
-                continue
-            model = config['model']
-            app_label = model._meta.app_label
-            model_name = model._meta.model_name
-            perm = f'{app_label}.view_{model_name}'
-            if request.user.has_perm(perm) or request.user.is_superuser:
-                items.append({
-                    'section': section,
-                    'label': config['verbose_name'],
-                    'icon': SECTION_ICONS.get(section, 'fa-circle'),
-                    'url': f'/admin/{section}/',
-                })
-        if key == 'dashboard' or items:
-            groups.append({
-                'key': key,
-                'label': group['label'],
-                'label_ar': group['label_ar'],
-                'icon': group['icon'],
-                'items': items,
-                'url': '/admin/' if key == 'dashboard' else None,
-            })
+    for key, label_ar, label_en, sections in MENU_GROUPS:
+        if key == 'advanced' and not user.is_superuser:
+            continue
+        items = [{
+            'section': s,
+            'label': section_label(s, lang),
+            'icon': section_icon(s),
+            'url': f'/admin/{s}/',
+        } for s in sections if can_view(user, s)]
+        if items:
+            groups.append({'key': key, 'label': label_en if lang.startswith('en') else label_ar, 'items': items,
+                           'collapsed': key == 'advanced'})
     return groups

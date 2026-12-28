@@ -1,21 +1,15 @@
 {% if messages %}
-<div class="space-y-3 mb-6">
+<div class="mb-6 space-y-2" x-data>
   {% for message in messages %}
-    <div class="admin-message admin-card rounded-lg px-4 py-3 flex items-start gap-3 border-s-4
-                {% if message.tags == 'success' %}border-s-green-500 bg-green-50 dark:bg-green-900/10{% endif %}
-                {% if message.tags == 'error' %}border-s-red-500 bg-red-50 dark:bg-red-900/10{% endif %}
-                {% if message.tags == 'warning' %}border-s-amber-500 bg-amber-50 dark:bg-amber-900/10{% endif %}
-                {% if message.tags == 'info' %}border-s-brand-500 bg-brand-50 dark:bg-brand-900/10{% endif %}">
-      <i class="fa-solid mt-1
-         {% if message.tags == 'success' %}fa-circle-check text-green-600{% endif %}
-         {% if message.tags == 'error' %}fa-circle-xmark text-red-600{% endif %}
-         {% if message.tags == 'warning' %}fa-triangle-exclamation text-amber-600{% endif %}
-         {% if message.tags == 'info' %}fa-circle-info text-brand-600{% endif %}"></i>
-      <div class="flex-1 text-sm">{{ message }}</div>
-      <button onclick="this.parentElement.remove()" class="text-slate-400 hover:text-slate-600">
-        <i class="fa-solid fa-xmark"></i>
-      </button>
-    </div>
+  <div role="status" class="admin-message flex items-start gap-3 rounded-xl border px-4 py-3 text-sm
+       {% if message.tags == 'success' %}border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-200
+       {% elif message.tags == 'error' %}border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200
+       {% elif message.tags == 'warning' %}border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200
+       {% else %}border-brand-200 bg-brand-50 text-brand-800 dark:border-brand-900/50 dark:bg-brand-950/40 dark:text-brand-200{% endif %}">
+    <i class="fa-solid mt-0.5 {% if message.tags == 'success' %}fa-circle-check{% elif message.tags == 'error' %}fa-circle-xmark{% elif message.tags == 'warning' %}fa-triangle-exclamation{% else %}fa-circle-info{% endif %}"></i>
+    <div class="flex-1">{{ message }}</div>
+    <button type="button" onclick="this.parentElement.remove()" class="opacity-60 hover:opacity-100" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+  </div>
   {% endfor %}
 </div>
 {% endif %}

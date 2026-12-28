@@ -286,5 +286,16 @@ DASHBOARD_MODELS = {
 }
 
 
+# Excel / CSV export for the sections people work in, import where adding many rows at once makes sense.
+EXPORTABLE = {'questions', 'categories', 'sections', 'topics', 'users', 'subscriptions', 'exam_trails', 'packages',
+              'discount_codes', 'transactions', 'invoices', 'support', 'contact_messages', 'blogs', 'testimonials'}
+IMPORTABLE = {'questions', 'categories', 'sections', 'topics', 'packages', 'discount_codes'}
+for _section, _config in DASHBOARD_MODELS.items():
+    _config['exportable'] = _config['exportable'] or _section in EXPORTABLE
+    _config['importable'] = _config['importable'] or _section in IMPORTABLE
+
+DASHBOARD_MODELS['questions']['list_display'] = ['text_question', 'sub_subcategory', 'difficulty', 'needs_review', 'status']
+
+
 def get_config(section):
     return DASHBOARD_MODELS.get(section)

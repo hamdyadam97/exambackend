@@ -1,253 +1,184 @@
 {% extends "dashboard/base.html" %}
 {% load i18n %}
 
-{% block title %}{% trans "Overview" %}{% endblock %}
-{% block page_title %}{% trans "Dashboard Overview" %}{% endblock %}
+{% block title %}الرئيسية{% endblock %}
+{% block page_header %}{% endblock %}
 
 {% block content %}
-<!-- KPI Grid -->
-<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 lg:gap-6 mb-8">
-  {% include "dashboard/partials/stat_card.html" with label=_('Total Students') value=stats.users icon='fa-users' icon_bg='bg-brand-50 dark:bg-brand-900/30' icon_color='text-brand-600 dark:text-brand-400' subtext=stats.users_growth_subtext %}
-  {% include "dashboard/partials/stat_card.html" with label=_('Total Questions') value=stats.questions icon='fa-circle-question' icon_bg='bg-emerald-50 dark:bg-emerald-900/30' icon_color='text-emerald-600 dark:text-emerald-400' %}
-  {% include "dashboard/partials/stat_card.html" with label=_('Total Exams') value=stats.exams icon='fa-file-lines' icon_bg='bg-amber-50 dark:bg-amber-900/30' icon_color='text-amber-600 dark:text-amber-400' %}
-  {% include "dashboard/partials/stat_card.html" with label=_('Active Subscriptions') value=stats.active_subscriptions icon='fa-credit-card' icon_bg='bg-cyan-50 dark:bg-cyan-900/30' icon_color='text-cyan-600 dark:text-cyan-400' %}
-  {% if can_money %}{% include "dashboard/partials/stat_card.html" with label=_('Revenue') value='$'|add:stats.revenue|floatformat:2 icon='fa-sack-dollar' icon_bg='bg-rose-50 dark:bg-rose-900/30' icon_color='text-rose-600 dark:text-rose-400' subtext=stats.transactions_subtext %}{% endif %}
-  {% include "dashboard/partials/stat_card.html" with label=_('Pass Rate') value=stats.pass_rate|add:'%' icon='fa-chart-line' icon_bg='bg-green-50 dark:bg-green-900/30' icon_color='text-green-600 dark:text-green-400' %}
-  {% include "dashboard/partials/stat_card.html" with label=_('Open Support') value=stats.open_support icon='fa-headset' icon_bg='bg-pink-50 dark:bg-pink-900/30' icon_color='text-pink-600 dark:text-pink-400' %}
+<div class="mb-6">
+  <h1 class="text-2xl font-bold text-slate-900 dark:text-white">أهلاً{% if request.user.first_name %}، {{ request.user.first_name }}{% endif %}</h1>
+  <p class="text-slate-500 dark:text-slate-400">عايز تعمل إيه النهارده؟</p>
 </div>
 
-<!-- Charts & Quick Stats -->
-<div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-8">
-  <div class="admin-card rounded-2xl p-6 shadow-sm xl:col-span-2">
-    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-      <h2 class="text-base font-bold text-slate-800 dark:text-slate-100">{% trans "Activity (Last 30 Days)" %}</h2>
-      <div class="flex flex-wrap gap-3">
-        <span class="inline-flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400"><span class="legend-dot legend-dot-users"></span>{% trans "Users" %}</span>
-        <span class="inline-flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400"><span class="legend-dot legend-dot-transactions"></span>{% trans "Transactions" %}</span>
-        <span class="inline-flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400"><span class="legend-dot legend-dot-trails"></span>{% trans "Exam Trails" %}</span>
-      </div>
-    </div>
-    <div class="relative h-80">
-      <canvas id="activityChart" style="width:100%;height:100%;"></canvas>
+<!-- Quick actions -->
+<div class="mb-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+  {% if can_add_question %}
+  <a href="{% url 'dashboard:question_create' %}" class="group flex items-center gap-4 rounded-2xl bg-brand-600 p-4 text-white shadow-sm shadow-brand-600/20 hover:bg-brand-700">
+    <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/15"><i class="fa-solid fa-plus text-lg"></i></span>
+    <span><span class="block font-bold">إضافة سؤال</span><span class="block text-sm text-white/75">سؤال واحد، والتصنيف بيفضل محفوظ</span></span>
+  </a>
+  <a href="{% url 'dashboard:import' 'questions' %}" class="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-brand-300 dark:border-slate-800 dark:bg-slate-900">
+    <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-500/10"><i class="fa-solid fa-file-excel text-lg"></i></span>
+    <span><span class="block font-bold text-slate-900 dark:text-white">أسئلة كتير من Excel</span><span class="block text-sm text-slate-500">نزّل النموذج، املاه، وارفعه</span></span>
+  </a>
+  {% endif %}
+  {% if can_questions %}
+  <a href="{% url 'dashboard:list' 'questions' %}?f_needs_review=1" class="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-amber-300 dark:border-slate-800 dark:bg-slate-900">
+    <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-500/10"><i class="fa-solid fa-flag text-lg"></i></span>
+    <span><span class="block font-bold text-slate-900 dark:text-white">محتاجة مراجعة <span class="tabular-nums text-amber-600">{{ bank.review }}</span></span><span class="block text-sm text-slate-500">أسئلة متعلّم عليها</span></span>
+  </a>
+  {% endif %}
+  {% if can_users %}
+  <a href="{% url 'dashboard:list' 'users' %}" class="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-brand-300 dark:border-slate-800 dark:bg-slate-900">
+    <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/10"><i class="fa-solid fa-magnifying-glass text-lg"></i></span>
+    <span><span class="block font-bold text-slate-900 dark:text-white">دوّر على طالب</span><span class="block text-sm text-slate-500">بالاسم أو الموبايل</span></span>
+  </a>
+  {% endif %}
+  {% if can_support %}
+  <a href="{% url 'dashboard:list' 'support' %}" class="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-brand-300 dark:border-slate-800 dark:bg-slate-900">
+    <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-pink-50 text-pink-600 dark:bg-pink-500/10"><i class="fa-solid fa-headset text-lg"></i></span>
+    <span><span class="block font-bold text-slate-900 dark:text-white">طلبات الدعم <span class="tabular-nums text-pink-600">{{ stats.open_support }}</span></span><span class="block text-sm text-slate-500">مفتوحة ومستنية رد</span></span>
+  </a>
+  {% endif %}
+  {% if can_money %}
+  <a href="{% url 'dashboard:reports' %}" class="group flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-brand-300 dark:border-slate-800 dark:bg-slate-900">
+    <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-600 dark:bg-violet-500/10"><i class="fa-solid fa-chart-pie text-lg"></i></span>
+    <span><span class="block font-bold text-slate-900 dark:text-white">التقارير</span><span class="block text-sm text-slate-500">الإيرادات والطلاب</span></span>
+  </a>
+  {% endif %}
+</div>
+
+<!-- Numbers -->
+<div class="mb-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+  {% if can_questions %}
+  <a href="{% url 'dashboard:list' 'questions' %}?f_status=1" class="rounded-2xl border border-slate-200 bg-white p-4 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900">
+    <p class="text-sm text-slate-500">أسئلة شغّالة</p>
+    <p class="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{{ bank.active }}</p>
+    <p class="mt-1 text-xs text-slate-400">+{{ bank.week }} الأسبوع ده</p>
+  </a>
+  <a href="{% url 'dashboard:list' 'questions' %}?f_status=0" class="rounded-2xl border border-slate-200 bg-white p-4 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900">
+    <p class="text-sm text-slate-500">أسئلة موقوفة</p>
+    <p class="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{{ bank.inactive }}</p>
+    <p class="mt-1 text-xs text-slate-400">مش بتظهر للطلاب</p>
+  </a>
+  {% endif %}
+  {% if can_users %}
+  <a href="{% url 'dashboard:list' 'users' %}" class="rounded-2xl border border-slate-200 bg-white p-4 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900">
+    <p class="text-sm text-slate-500">الطلاب</p>
+    <p class="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{{ stats.users }}</p>
+    <p class="mt-1 text-xs text-slate-400">+{{ stats.users_last_30 }} آخر 30 يوم</p>
+  </a>
+  <a href="{% url 'dashboard:list' 'subscriptions' %}" class="rounded-2xl border border-slate-200 bg-white p-4 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900">
+    <p class="text-sm text-slate-500">اشتراكات شغّالة</p>
+    <p class="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{{ stats.active_subscriptions }}</p>
+    <p class="mt-1 text-xs text-slate-400">من {{ stats.subscriptions }} اشتراك</p>
+  </a>
+  {% endif %}
+  {% if can_money %}
+  <a href="{% url 'dashboard:list' 'transactions' %}" class="rounded-2xl border border-slate-200 bg-white p-4 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900">
+    <p class="text-sm text-slate-500">إيراد الشهر ده</p>
+    <p class="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{{ stats.revenue_month|floatformat:2 }}</p>
+    <p class="mt-1 text-xs text-slate-400">الإجمالي {{ stats.revenue|floatformat:2 }}</p>
+  </a>
+  {% endif %}
+</div>
+
+{% if can_users %}
+<div class="mb-8 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <h2 class="font-bold text-slate-900 dark:text-white">النشاط في آخر 30 يوم</h2>
+    <div class="flex flex-wrap gap-3 text-xs text-slate-500">
+      <span class="inline-flex items-center gap-2"><span class="legend-dot legend-dot-users"></span>تسجيل جديد</span>
+      {% if can_money %}<span class="inline-flex items-center gap-2"><span class="legend-dot legend-dot-transactions"></span>عمليات دفع</span>{% endif %}
+      <span class="inline-flex items-center gap-2"><span class="legend-dot legend-dot-trails"></span>امتحانات</span>
     </div>
   </div>
-
-  <div class="admin-card rounded-2xl p-6 shadow-sm">
-    <h2 class="text-base font-bold text-slate-800 dark:text-slate-100 mb-4">{% trans "System Status" %}</h2>
-    <div class="space-y-4">
-      <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">
-        <span class="text-sm text-slate-600 dark:text-slate-300">{% trans "Invoices" %}</span>
-        <span class="font-bold text-slate-800 dark:text-slate-100">{{ stats.invoices }}</span>
-      </div>
-      <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">
-        <span class="text-sm text-slate-600 dark:text-slate-300">{% trans "Subscriptions" %}</span>
-        <span class="font-bold text-slate-800 dark:text-slate-100">{{ stats.subscriptions }}</span>
-      </div>
-      <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">
-        <span class="text-sm text-slate-600 dark:text-slate-300">{% trans "Exam Trails" %}</span>
-        <span class="font-bold text-slate-800 dark:text-slate-100">{{ stats.exam_trails }}</span>
-      </div>
-      <div class="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">
-        <span class="text-sm text-slate-600 dark:text-slate-300">{% trans "Pending Testimonials" %}</span>
-        <span class="font-bold text-amber-600">{{ stats.pending_testimonials }}</span>
-      </div>
-    </div>
-  </div>
+  <div class="relative h-72"><canvas id="activityChart" style="width:100%;height:100%;"></canvas></div>
 </div>
+{% endif %}
 
-<!-- Recent Data -->
-<div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
-  {% if can_users %}<!-- Latest Students -->
-  <div class="admin-card rounded-2xl shadow-sm overflow-hidden">
-    <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-      <h2 class="text-base font-bold text-slate-800 dark:text-slate-100">{% trans "Latest Students" %}</h2>
-      <a href="{% url 'dashboard:list' 'users' %}" class="text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">{% trans "View all" %}</a>
+<div class="grid gap-5 xl:grid-cols-2">
+  {% if can_users %}
+  <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <div class="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
+      <h2 class="font-bold text-slate-900 dark:text-white">آخر الطلاب</h2>
+      <a href="{% url 'dashboard:list' 'users' %}" class="text-sm font-semibold text-brand-600 hover:underline dark:text-brand-400">الكل</a>
     </div>
-    <div class="overflow-x-auto">
-      <table class="w-full text-sm">
-        <thead class="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400">
-          <tr>
-            <th class="px-6 py-3 font-medium text-start">{% trans "Name" %}</th>
-            <th class="px-6 py-3 font-medium text-start">{% trans "Phone" %}</th>
-            <th class="px-6 py-3 font-medium text-start">{% trans "Joined" %}</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
-          {% for u in recent_users %}
-          <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/30">
-            <td class="px-6 py-3 text-slate-800 dark:text-slate-200 font-medium">{{ u.full_name|default:"—" }}</td>
-            <td class="px-6 py-3 text-slate-500 dark:text-slate-400">{{ u.phone|default:"—" }}</td>
-            <td class="px-6 py-3 text-slate-500 dark:text-slate-400">{{ u.date_joined|date:"Y-m-d" }}</td>
-          </tr>
-          {% empty %}
-          <tr>
-            <td colspan="3" class="px-6 py-8 text-center text-slate-400">{% trans "No students yet" %}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>{% endif %}
+    <ul class="divide-y divide-slate-100 dark:divide-slate-800">
+      {% for u in recent_users %}
+      <li class="flex items-center gap-3 px-5 py-3 text-sm">
+        <span class="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{{ u.full_name|default:"?"|first }}</span>
+        <span class="min-w-0 flex-1"><span class="block truncate font-semibold text-slate-800 dark:text-slate-100">{{ u.full_name|default:"—" }}</span><span class="block text-xs text-slate-500" dir="ltr">{{ u.phone }}</span></span>
+        <span class="text-xs tabular-nums text-slate-400">{{ u.date_joined|date:"Y-m-d" }}</span>
+      </li>
+      {% empty %}<li class="px-5 py-8 text-center text-sm text-slate-400">لسه مفيش طلاب</li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
 
-  {% if can_money %}<!-- Latest Transactions -->
-  <div class="admin-card rounded-2xl shadow-sm overflow-hidden">
-    <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
-      <h2 class="text-base font-bold text-slate-800 dark:text-slate-100">{% trans "Latest Transactions" %}</h2>
-      <a href="{% url 'dashboard:list' 'transactions' %}" class="text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">{% trans "View all" %}</a>
+  {% if can_money %}
+  <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+    <div class="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
+      <h2 class="font-bold text-slate-900 dark:text-white">آخر عمليات الدفع</h2>
+      <a href="{% url 'dashboard:list' 'transactions' %}" class="text-sm font-semibold text-brand-600 hover:underline dark:text-brand-400">الكل</a>
     </div>
-    <div class="overflow-x-auto">
-      <table class="w-full text-sm">
-        <thead class="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400">
-          <tr>
-            <th class="px-6 py-3 font-medium text-start">{% trans "User" %}</th>
-            <th class="px-6 py-3 font-medium text-start">{% trans "Amount" %}</th>
-            <th class="px-6 py-3 font-medium text-start">{% trans "Status" %}</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
-          {% for t in recent_transactions %}
-          <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/30">
-            <td class="px-6 py-3 text-slate-800 dark:text-slate-200 font-medium">{{ t.user.full_name|default:t.user.phone }}</td>
-            <td class="px-6 py-3 text-slate-500 dark:text-slate-400">{{ t.amount|floatformat:2 }} {{ t.currency }}</td>
-            <td class="px-6 py-3">
-              {% if t.is_success %}
-                <span class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>{% trans "Success" %}</span>
-              {% else %}
-                <span class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400"><span class="w-2 h-2 rounded-full bg-rose-500"></span>{% trans "Failed" %}</span>
-              {% endif %}
-            </td>
-          </tr>
-          {% empty %}
-          <tr>
-            <td colspan="3" class="px-6 py-8 text-center text-slate-400">{% trans "No transactions yet" %}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </div>{% endif %}
+    <ul class="divide-y divide-slate-100 dark:divide-slate-800">
+      {% for t in recent_transactions %}
+      <li class="flex items-center gap-3 px-5 py-3 text-sm">
+        <span class="h-2 w-2 shrink-0 rounded-full {% if t.is_success %}bg-emerald-500{% else %}bg-rose-500{% endif %}"></span>
+        <span class="min-w-0 flex-1 truncate font-semibold text-slate-800 dark:text-slate-100">{{ t.user.full_name|default:t.user.phone }}</span>
+        <span class="tabular-nums text-slate-700 dark:text-slate-200">{{ t.amount|floatformat:2 }} {{ t.currency }}</span>
+        <span class="w-14 text-end text-xs {% if t.is_success %}text-emerald-600{% else %}text-rose-600{% endif %}">{% if t.is_success %}ناجحة{% else %}فشلت{% endif %}</span>
+      </li>
+      {% empty %}<li class="px-5 py-8 text-center text-sm text-slate-400">لسه مفيش عمليات</li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
 </div>
-
 {% endblock content %}
 
 {% block extra_js %}
+{% if can_users %}
 <script>
-  (function() {
-    function cssVar(name) {
-      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    }
-
-    function updateChartColors(chart) {
-      const colors = ['--chart-users', '--chart-transactions', '--chart-trails'];
-      const fills = ['--chart-users-fill', '--chart-transactions-fill', '--chart-trails-fill'];
-      chart.data.datasets.forEach(function(ds, i) {
-        ds.borderColor = cssVar(colors[i]);
-        ds.backgroundColor = cssVar(fills[i]);
-      });
+  (function () {
+    function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+    const sets = [
+      { label: 'تسجيل جديد', data: {{ users_chart|safe }}, color: '--chart-users' },
+      {% if can_money %}{ label: 'عمليات دفع', data: {{ transactions_chart|safe }}, color: '--chart-transactions' },{% endif %}
+      { label: 'امتحانات', data: {{ trails_chart|safe }}, color: '--chart-trails' },
+    ];
+    function paint(chart) {
+      chart.data.datasets.forEach(function (ds, i) { ds.borderColor = cssVar(sets[i].color); ds.backgroundColor = cssVar(sets[i].color + '-fill'); });
       chart.options.scales.y.grid.color = cssVar('--chart-grid');
-      chart.options.scales.x.grid.color = 'transparent';
       chart.options.scales.y.ticks.color = cssVar('--chart-ticks');
       chart.options.scales.x.ticks.color = cssVar('--chart-ticks');
       chart.update('none');
     }
-
-    function initActivityChart() {
-      const ctx = document.getElementById('activityChart');
-      if (!ctx || window.activityChart) return;
-
-      window.activityChart = new Chart(ctx, {
+    function init() {
+      const el = document.getElementById('activityChart');
+      if (!el || window.dashChart || typeof Chart === 'undefined') return;
+      window.dashChart = new Chart(el, {
         type: 'line',
         data: {
           labels: {{ chart_labels|safe }},
-          datasets: [
-            {
-              label: '{% trans "Users" %}',
-              data: {{ users_chart|safe }},
-              borderWidth: 2.5,
-              tension: 0.4,
-              pointRadius: 0,
-              pointHoverRadius: 5,
-              fill: true
-            },
-            {
-              label: '{% trans "Transactions" %}',
-              data: {{ transactions_chart|safe }},
-              borderWidth: 2.5,
-              tension: 0.4,
-              pointRadius: 0,
-              pointHoverRadius: 5,
-              fill: true
-            },
-            {
-              label: '{% trans "Exam Trails" %}',
-              data: {{ trails_chart|safe }},
-              borderWidth: 2.5,
-              tension: 0.4,
-              pointRadius: 0,
-              pointHoverRadius: 5,
-              fill: true
-            }
-          ]
+          datasets: sets.map(function (s) { return { label: s.label, data: s.data, borderWidth: 2, tension: 0.35, pointRadius: 0, pointHoverRadius: 4, fill: true }; }),
         },
         options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          interaction: {
-            mode: 'index',
-            intersect: false
-          },
-          plugins: {
-            legend: { display: false },
-            tooltip: {
-              backgroundColor: 'rgba(15, 23, 42, 0.92)',
-              titleColor: '#f8fafc',
-              bodyColor: '#e2e8f0',
-              borderColor: 'rgba(148, 163, 184, 0.2)',
-              borderWidth: 1,
-              padding: 10,
-              cornerRadius: 8,
-              displayColors: true
-            }
-          },
+          responsive: true, maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: { legend: { display: false } },
           scales: {
-            y: {
-              beginAtZero: true,
-              border: { display: false },
-              grid: { color: cssVar('--chart-grid'), drawBorder: false },
-              ticks: { color: cssVar('--chart-ticks'), padding: 8 }
-            },
-            x: {
-              border: { display: false },
-              grid: { display: false, drawBorder: false },
-              ticks: {
-                color: cssVar('--chart-ticks'),
-                maxTicksLimit: 7,
-                maxRotation: 0,
-                autoSkip: true,
-                padding: 8,
-                callback: function(value, index, values) {
-                  const label = this.getLabelForValue(value);
-                  const date = new Date(label);
-                  if (isNaN(date)) return label;
-                  return date.toLocaleDateString('ar-JO', { day: 'numeric', month: 'short' });
-                }
-              }
-            }
-          }
-        }
+            y: { beginAtZero: true, border: { display: false }, grid: {}, ticks: { precision: 0, padding: 6 } },
+            x: { border: { display: false }, grid: { display: false }, ticks: { maxTicksLimit: 7, maxRotation: 0, padding: 6,
+              callback: function (value) { const d = new Date(this.getLabelForValue(value)); return isNaN(d) ? '' : d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' }); } } },
+          },
+        },
       });
-      updateChartColors(window.activityChart);
+      paint(window.dashChart);
     }
-
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', initActivityChart);
-    } else {
-      initActivityChart();
-    }
-
-    window.addEventListener('adminthemechange', function() {
-      if (window.activityChart) updateChartColors(window.activityChart);
-    });
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+    window.addEventListener('adminthemechange', function () { if (window.dashChart) paint(window.dashChart); });
   })();
 </script>
+{% endif %}
 {% endblock extra_js %}

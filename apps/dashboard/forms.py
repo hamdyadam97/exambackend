@@ -8,10 +8,9 @@ class BaseDashboardForm(forms.ModelForm):
     """Base form that adds Tailwind classes and Arabic labels to every widget."""
 
     base_class = (
-        'admin-input w-full rounded-lg border border-slate-200 dark:border-slate-700 '
-        'bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 '
-        'px-3 py-2 text-sm focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 '
-        'transition placeholder:text-slate-400'
+        'admin-input block w-full rounded-xl border border-slate-200 dark:border-slate-700 '
+        'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 '
+        'px-3.5 py-2.5 text-[15px] shadow-sm transition placeholder:text-slate-400'
     )
 
     def __init__(self, *args, **kwargs):
@@ -32,7 +31,7 @@ class BaseDashboardForm(forms.ModelForm):
             if isinstance(widget, forms.CheckboxInput):
                 widget.attrs.setdefault(
                     'class',
-                    'w-5 h-5 rounded border-slate-300 text-brand-600 focus:ring-brand-500 dark:border-slate-600 dark:bg-slate-800'
+                    'h-5 w-5 shrink-0 rounded-md border-slate-300 accent-[#1d63d8] dark:border-slate-600'
                 )
             elif isinstance(widget, (forms.Select, forms.SelectMultiple)):
                 widget.attrs.setdefault('class', self.base_class)

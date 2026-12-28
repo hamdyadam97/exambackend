@@ -1,211 +1,240 @@
 {% extends "dashboard/base.html" %}
 {% load i18n dashboard_tags %}
 
-{% block title %}{{ config.verbose_name|ar }}{% endblock %}
-{% block page_title %}{{ config.verbose_name|ar }}{% endblock %}
+{% block title %}{{ section_title }}{% endblock %}
+{% block page_header %}{% endblock %}
 
 {% block content %}
-<!-- Toolbar -->
-<div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
-  <div>
-    <p class="text-sm text-slate-500 dark:text-slate-400">{% trans "Manage and organize" %} {{ config.verbose_name|ar }}</p>
+<!-- Title and main actions -->
+<div class="mb-6 flex flex-wrap items-center gap-4">
+  <div class="flex items-center gap-3">
+    <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300"><i class="fa-solid {{ section_icon }} text-lg"></i></span>
+    <div>
+      <h1 class="text-2xl font-bold text-slate-900 dark:text-white">{{ section_title }}</h1>
+      <p class="text-sm text-slate-500 dark:text-slate-400"><span class="font-semibold tabular-nums text-slate-700 dark:text-slate-200">{{ total_count }}</span> {% if LANGUAGE_CODE == 'en' %}records{% else %}سجل{% endif %}{% if chips %} {% if LANGUAGE_CODE == 'en' %}match the filter{% else %}مطابق للتصفية{% endif %}{% endif %}</p>
+    </div>
   </div>
-  <div class="flex items-center gap-2">
+
+  <div class="ms-auto flex flex-wrap items-center gap-2">
     {% if can_export %}
-    <a href="?export=csv{{ query_string }}" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800">
-      <i class="fa-solid fa-file-export"></i> {% trans "Export" %}
-    </a>
+    <div class="relative" x-data="{ open: false }" @click.outside="open = false">
+      <button type="button" @click="open = !open" class="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">
+        <i class="fa-solid fa-download"></i> {% if LANGUAGE_CODE == 'en' %}Export{% else %}تصدير{% endif %} <i class="fa-solid fa-chevron-down text-[10px] text-slate-400"></i>
+      </button>
+      <div x-show="open" x-cloak x-transition class="absolute end-0 z-20 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+        <a href="{{ export_xlsx_url }}" class="flex items-start gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800">
+          <i class="fa-solid fa-file-excel mt-0.5 text-emerald-600"></i>
+          <span><span class="block text-sm font-semibold">Excel</span><span class="block text-xs text-slate-500">{% if LANGUAGE_CODE == 'en' %}What you see now (search and filters applied){% else %}اللي ظاهر دلوقتي (بالبحث والتصفية){% endif %}</span></span>
+        </a>
+        <a href="{{ export_csv_url }}" class="flex items-start gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800">
+          <i class="fa-solid fa-file-csv mt-0.5 text-slate-500"></i>
+          <span><span class="block text-sm font-semibold">CSV</span><span class="block text-xs text-slate-500">{% if LANGUAGE_CODE == 'en' %}Plain text file{% else %}ملف نصي بسيط{% endif %}</span></span>
+        </a>
+      </div>
+    </div>
     {% endif %}
     {% if can_import %}
-    <a href="{% url 'dashboard:import' section %}" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium hover:bg-slate-50 dark:hover:bg-slate-800">
-      <i class="fa-solid fa-file-import"></i> {% trans "Import" %}
+    <a href="{% url 'dashboard:import' section %}" class="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800">
+      <i class="fa-solid fa-upload"></i> {% if LANGUAGE_CODE == 'en' %}Import from Excel{% else %}استيراد من Excel{% endif %}
     </a>
     {% endif %}
-    {% if section == 'questions' %}
-      <a href="{% url 'dashboard:question_create' %}" class="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition shadow-sm">
-        <i class="fa-solid fa-plus"></i> {% trans "Add New" %}
-      </a>
-    {% else %}
-      <a href="{% url 'dashboard:create' section %}" class="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition shadow-sm">
-        <i class="fa-solid fa-plus"></i> {% trans "Add New" %}
-      </a>
+    {% if can_add %}
+    <a href="{{ create_url }}" class="inline-flex h-10 items-center gap-2 rounded-xl bg-brand-600 px-4 text-sm font-bold text-white shadow-sm shadow-brand-600/20 hover:bg-brand-700">
+      <i class="fa-solid fa-plus"></i> {% if LANGUAGE_CODE == 'en' %}Add{% else %}إضافة{% endif %}
+    </a>
     {% endif %}
   </div>
 </div>
 
-<!-- Filters -->
-<div class="admin-card rounded-2xl p-4 lg:p-6 shadow-sm mb-6">
-  <form method="get" class="flex flex-col lg:flex-row gap-4">
-    <div class="flex-1 relative">
-      <i class="fa-solid fa-magnifying-glass absolute top-1/2 -translate-y-1/2 ms-3 text-slate-400"></i>
-      <input type="text" name="q" value="{{ search_query }}" placeholder="{% trans 'Search...' %}"
-             class="admin-input w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg ps-10 pe-4 py-2 text-sm">
+<!-- Search and filters (apply on their own) -->
+<form method="get" id="filters" class="mb-4 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+  <div class="flex flex-wrap items-center gap-2">
+    <div class="relative w-full">
+      <i class="fa-solid fa-magnifying-glass pointer-events-none absolute inset-y-0 start-3.5 my-auto h-4 text-sm text-slate-400"></i>
+      <input type="search" name="q" value="{{ search_query }}" autocomplete="off"
+             placeholder="{% if LANGUAGE_CODE == 'en' %}Search… (press Enter){% else %}اكتب للبحث، أو رقم السجل، واضغط Enter{% endif %}"
+             class="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 ps-10 pe-3 text-[15px] outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:ring-4 focus:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800">
     </div>
     {% for f in filters %}
-      <select name="{{ f.name }}" class="admin-input bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm">
-        <option value="">{{ f.label|ar }}</option>
-        {% for opt in f.options %}
-          <option value="{{ opt.value }}" {% if f.current == opt.value %}selected{% endif %}>{{ opt.label|ar }}</option>
-        {% endfor %}
-      </select>
+    <select name="{{ f.name }}" onchange="this.form.submit()" aria-label="{{ f.label }}"
+            class="h-11 max-w-[220px] rounded-xl border px-3 text-sm outline-none transition focus:ring-4 focus:ring-brand-500/15 {% if f.current %}border-brand-300 bg-brand-50 font-semibold text-brand-800 dark:border-brand-700 dark:bg-brand-500/10 dark:text-brand-200{% else %}border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300{% endif %}">
+      <option value="">{{ f.label }}: {% if LANGUAGE_CODE == 'en' %}all{% else %}الكل{% endif %}</option>
+      {% for value, label in f.options %}
+      <option value="{{ value }}" {% if f.current == value %}selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
     {% endfor %}
-    <button type="submit" class="inline-flex items-center justify-center gap-2 bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-slate-600 text-white px-4 py-2 rounded-lg text-sm font-medium">
-      <i class="fa-solid fa-filter"></i> {% trans "Filter" %}
-    </button>
-    {% if search_query or has_active_filters %}
-      <a href="{% url 'dashboard:list' section %}" class="inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-800 px-3 py-2 text-sm">
-        <i class="fa-solid fa-rotate-left me-1"></i> {% trans "Reset" %}
-      </a>
-    {% endif %}
-  </form>
-</div>
+    {% if request.GET.ordering %}<input type="hidden" name="ordering" value="{{ request.GET.ordering }}">{% endif %}
+    {% if request.GET.per_page %}<input type="hidden" name="per_page" value="{{ request.GET.per_page }}">{% endif %}
+  </div>
 
-<!-- Data Table -->
-<div class="admin-card rounded-2xl shadow-sm overflow-hidden">
-  <form method="post" action="{% url 'dashboard:bulk_action' section %}" id="bulkForm">
-    {% csrf_token %}
-    <div class="px-6 py-3 border-b border-slate-100 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/30 flex flex-wrap items-center gap-3">
-      <input type="checkbox" id="selectAll" class="w-4 h-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500">
-      <label for="selectAll" class="text-sm text-slate-600 dark:text-slate-300">{% trans "Select all" %}</label>
-      <span class="text-slate-300">|</span>
-      <input type="hidden" name="bulk_action" id="bulkActionInput" value="">
-      <button type="button" onclick="submitBulk('archive')" class="bulk-btn text-sm text-slate-600 dark:text-slate-300 hover:text-brand-600 disabled:opacity-50" disabled>
-        <i class="fa-solid fa-box-archive me-1"></i>{% trans "Archive" %}
-      </button>
-      <button type="button" onclick="submitBulk('restore')" class="bulk-btn text-sm text-slate-600 dark:text-slate-300 hover:text-brand-600 disabled:opacity-50" disabled>
-        <i class="fa-solid fa-rotate-left me-1"></i>{% trans "Restore" %}
-      </button>
-      <button type="button" onclick="submitBulk('delete')" class="bulk-btn text-sm text-rose-600 hover:text-rose-700 disabled:opacity-50" disabled>
-        <i class="fa-solid fa-trash me-1"></i>{% trans "Delete" %}
-      </button>
-    </div>
+  {% if chips %}
+  <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+    {% for chip in chips %}
+    <a href="{{ chip.remove_url }}" class="inline-flex items-center gap-2 rounded-full bg-slate-100 py-1 ps-3 pe-2 text-xs text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+      <span class="text-slate-500 dark:text-slate-400">{{ chip.label }}:</span> <span class="font-semibold">{{ chip.value }}</span>
+      <i class="fa-solid fa-xmark text-[10px] text-slate-400"></i>
+    </a>
+    {% endfor %}
+    <a href="{{ clear_url }}" class="text-xs font-semibold text-brand-600 hover:underline dark:text-brand-400">{% if LANGUAGE_CODE == 'en' %}Clear all{% else %}مسح الكل{% endif %}</a>
+  </div>
+  {% endif %}
+</form>
+
+<!-- Table -->
+<form method="post" action="{% url 'dashboard:bulk_action' section %}" id="bulkForm" x-data="bulk()"
+      class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+  {% csrf_token %}
+  <input type="hidden" name="bulk_action" x-ref="action">
+
+  <!-- Bulk bar: only when rows are selected -->
+  <div x-show="count > 0" x-cloak class="flex flex-wrap items-center gap-3 border-b border-brand-100 bg-brand-50 px-4 py-2.5 text-sm dark:border-brand-900/40 dark:bg-brand-500/10">
+    <span class="font-semibold text-brand-800 dark:text-brand-200"><span x-text="count"></span> {% if LANGUAGE_CODE == 'en' %}selected{% else %}متحدد{% endif %}</span>
+    {% if can_change and has_status %}
+    <button type="button" @click="run('restore')" class="rounded-lg px-3 py-1.5 font-semibold text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800"><i class="fa-solid fa-circle-check me-1 text-emerald-600"></i>{% if LANGUAGE_CODE == 'en' %}Activate{% else %}تفعيل{% endif %}</button>
+    <button type="button" @click="run('archive')" class="rounded-lg px-3 py-1.5 font-semibold text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-slate-800"><i class="fa-solid fa-circle-pause me-1 text-slate-500"></i>{% if LANGUAGE_CODE == 'en' %}Deactivate{% else %}إيقاف{% endif %}</button>
+    {% endif %}
+    {% if can_delete %}
+    <button type="button" @click="run('delete', '{% if LANGUAGE_CODE == 'en' %}Delete the selected records?{% else %}متأكد إنك عايز تمسح اللي اخترته؟{% endif %}')" class="rounded-lg px-3 py-1.5 font-semibold text-rose-600 hover:bg-white dark:hover:bg-slate-800"><i class="fa-solid fa-trash me-1"></i>{% if LANGUAGE_CODE == 'en' %}Delete{% else %}مسح{% endif %}</button>
+    {% endif %}
+    <button type="button" @click="clear()" class="ms-auto text-xs font-semibold text-slate-500 hover:text-slate-800">{% if LANGUAGE_CODE == 'en' %}Cancel{% else %}إلغاء التحديد{% endif %}</button>
+  </div>
 
   <div class="overflow-x-auto">
-    <table class="w-full text-sm admin-table">
-      <thead class="bg-slate-50 dark:bg-slate-800/50 text-slate-600 dark:text-slate-400">
-        <tr>
-          <th class="px-4 py-3 w-10"><input type="checkbox" class="row-checkbox w-4 h-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"></th>
-          {% for col in list_display %}
-            <th class="px-4 py-3 font-semibold text-start whitespace-nowrap">
-              <a href="?ordering={% if current_ordering == col %}-{% endif %}{{ col }}{{ query_string }}"
-                 class="inline-flex items-center gap-1 hover:text-brand-600 dark:hover:text-brand-400">
-                {{ model_meta|field_verbose:col }}
-                {% if current_ordering == col %}<i class="fa-solid fa-arrow-up text-xs"></i>{% elif current_ordering == '-'|add:col %}<i class="fa-solid fa-arrow-down text-xs"></i>{% else %}<i class="fa-solid fa-sort text-xs text-slate-300"></i>{% endif %}
-              </a>
-            </th>
+    <table class="admin-table w-full text-[14px]">
+      <thead>
+        <tr class="border-b border-slate-200 text-start text-xs font-bold text-slate-500 dark:border-slate-800 dark:text-slate-400">
+          <th class="w-12 px-4 py-3"><input type="checkbox" @change="toggleAll($event)" class="h-4 w-4 rounded accent-[#1d63d8]" aria-label="Select all"></th>
+          <th class="w-16 px-2 py-3 text-start">#</th>
+          {% for col in columns %}
+          <th class="px-4 py-3 text-start whitespace-nowrap">
+            {% if col.sortable %}
+            <a href="{{ col.sort_url }}" class="inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white">
+              {{ col.label }}
+              {% if col.sorted == 'asc' %}<i class="fa-solid fa-arrow-up text-[10px] text-brand-600"></i>{% elif col.sorted == 'desc' %}<i class="fa-solid fa-arrow-down text-[10px] text-brand-600"></i>{% endif %}
+            </a>
+            {% else %}{{ col.label }}{% endif %}
+          </th>
           {% endfor %}
-          <th class="px-4 py-3 font-semibold text-start">{% trans "Actions" %}</th>
+          <th class="w-28 px-4 py-3"></th>
         </tr>
       </thead>
-      <tbody class="divide-y divide-slate-100 dark:divide-slate-700">
+      <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
         {% for obj in object_list %}
-          <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition">
-            <td class="px-4 py-3"><input type="checkbox" class="row-checkbox w-4 h-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" value="{{ obj.pk }}"></td>
-            {% for col in list_display %}
-              <td class="px-4 py-3">
-                {% if forloop.first %}
-                  {% if section == 'questions' %}
-                    <a href="{% url 'dashboard:question_update' obj.pk %}" class="text-brand-600 hover:text-brand-700 dark:text-brand-400 font-medium">
-                      {{ obj|dashboard_attr:col }}
-                    </a>
-                  {% else %}
-                    <a href="{% url 'dashboard:update' section obj.pk %}" class="text-brand-600 hover:text-brand-700 dark:text-brand-400 font-medium">
-                      {{ obj|dashboard_attr:col }}
-                    </a>
+        {% if section == 'questions' %}{% url 'dashboard:question_update' obj.pk as obj_edit_url %}{% else %}{% url 'dashboard:update' section obj.pk as obj_edit_url %}{% endif %}
+        <tr class="group transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+          <td class="px-4 py-3 align-top"><input type="checkbox" name="selected_ids" value="{{ obj.pk }}" @change="update()" class="row-box mt-1 h-4 w-4 rounded accent-[#1d63d8]" aria-label="Select"></td>
+          <td class="px-2 py-3 align-top text-xs tabular-nums text-slate-400"><span class="mt-1 inline-block">{{ obj.pk }}</span></td>
+          {% for col in columns %}
+          <td class="px-4 py-3 align-top text-slate-700 dark:text-slate-200">
+            {% if forloop.first %}
+              <a href="{{ obj_edit_url }}" class="block font-semibold text-slate-900 hover:text-brand-700 dark:text-white dark:hover:text-brand-300">{% cell obj col.name %}</a>
+              {% if section == 'questions' %}<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">{% question_path obj %}</p>{% endif %}
+            {% else %}
+              {% cell obj col.name %}
+            {% endif %}
+          </td>
+          {% endfor %}
+          <td class="px-4 py-3 align-top">
+            <div class="flex items-center justify-end gap-1">
+              {% if can_change %}
+              <a href="{{ obj_edit_url }}" class="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-slate-600 hover:bg-brand-50 hover:text-brand-700 dark:text-slate-300 dark:hover:bg-brand-500/10" title="{% if LANGUAGE_CODE == 'en' %}Edit{% else %}تعديل{% endif %}">
+                <i class="fa-solid fa-pen"></i><span class="hidden xl:inline">{% if LANGUAGE_CODE == 'en' %}Edit{% else %}تعديل{% endif %}</span>
+              </a>
+              {% endif %}
+              {% if can_change or can_add or can_delete %}
+              <div class="relative" x-data="{ open: false }" @click.outside="open = false">
+                <button type="button" @click="open = !open" class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800" aria-label="More"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+                <div x-show="open" x-cloak x-transition class="absolute end-0 z-20 mt-1 w-44 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                  {% if can_add %}
+                  <button type="submit" form="row-dup-{{ obj.pk }}" class="flex w-full items-center gap-2 px-4 py-2 text-start hover:bg-slate-50 dark:hover:bg-slate-800"><i class="fa-regular fa-copy w-4"></i> {% if LANGUAGE_CODE == 'en' %}Duplicate{% else %}نسخ{% endif %}</button>
                   {% endif %}
-                {% elif col == 'status' %}
-                  <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium
-                    {% if obj.status == 1 %}bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400
-                    {% elif obj.status == 0 %}bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-300
-                    {% else %}bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400{% endif %}">
-                    {{ obj|dashboard_attr:col }}
-                  </span>
-                {% else %}
-                  <span class="text-slate-600 dark:text-slate-300">{{ obj|dashboard_attr:col }}</span>
-                {% endif %}
-              </td>
-            {% endfor %}
-            <td class="px-4 py-3">
-              <div class="flex items-center gap-1">
-                {% if section == 'questions' %}
-                  <a href="{% url 'dashboard:question_update' obj.pk %}" class="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-900/20 text-amber-600 hover:bg-amber-100 flex items-center justify-center" title="{% trans 'Edit' %}">
-                    <i class="fa-solid fa-pen text-xs"></i>
-                  </a>
-                {% else %}
-                  <a href="{% url 'dashboard:update' section obj.pk %}" class="w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-900/20 text-amber-600 hover:bg-amber-100 flex items-center justify-center" title="{% trans 'Edit' %}">
-                    <i class="fa-solid fa-pen text-xs"></i>
-                  </a>
-                {% endif %}
-                <button type="button" hx-post="{% url 'dashboard:duplicate' section obj.pk %}" hx-confirm="{% trans 'Duplicate this record?' %}" class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 flex items-center justify-center" title="{% trans 'Duplicate' %}">
-                  <i class="fa-solid fa-copy text-xs"></i>
-                </button>
-                {% if obj.deleted_at or obj.status == 0 %}
-                  <button type="button" hx-post="{% url 'dashboard:restore' section obj.pk %}" class="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 hover:bg-emerald-100 flex items-center justify-center" title="{% trans 'Restore' %}">
-                    <i class="fa-solid fa-rotate-left text-xs"></i>
-                  </button>
-                {% else %}
-                  <button type="button" hx-post="{% url 'dashboard:archive' section obj.pk %}" hx-confirm="{% trans 'Archive this record?' %}" class="w-8 h-8 rounded-lg bg-orange-50 dark:bg-orange-900/20 text-orange-600 hover:bg-orange-100 flex items-center justify-center" title="{% trans 'Archive' %}">
-                    <i class="fa-solid fa-box-archive text-xs"></i>
-                  </button>
-                {% endif %}
-                <a href="{% url 'dashboard:delete' section obj.pk %}" class="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-900/20 text-rose-600 hover:bg-rose-100 flex items-center justify-center" title="{% trans 'Delete' %}">
-                  <i class="fa-solid fa-trash text-xs"></i>
-                </a>
+                  {% if can_change and has_status %}
+                    {% if obj.status == 1 or obj.status == True %}
+                    <button type="submit" form="row-off-{{ obj.pk }}" class="flex w-full items-center gap-2 px-4 py-2 text-start hover:bg-slate-50 dark:hover:bg-slate-800"><i class="fa-solid fa-circle-pause w-4"></i> {% if LANGUAGE_CODE == 'en' %}Deactivate{% else %}إيقاف{% endif %}</button>
+                    {% else %}
+                    <button type="submit" form="row-on-{{ obj.pk }}" class="flex w-full items-center gap-2 px-4 py-2 text-start hover:bg-slate-50 dark:hover:bg-slate-800"><i class="fa-solid fa-circle-check w-4 text-emerald-600"></i> {% if LANGUAGE_CODE == 'en' %}Activate{% else %}تفعيل{% endif %}</button>
+                    {% endif %}
+                  {% endif %}
+                  {% if can_delete %}
+                  <a href="{% url 'dashboard:delete' section obj.pk %}" class="flex items-center gap-2 px-4 py-2 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10"><i class="fa-solid fa-trash w-4"></i> {% if LANGUAGE_CODE == 'en' %}Delete{% else %}مسح{% endif %}</a>
+                  {% endif %}
+                </div>
               </div>
-            </td>
-          </tr>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
         {% empty %}
-          <tr>
-            <td colspan="{{ list_display|length|add:2 }}" class="px-6 py-12 text-center text-slate-400 dark:text-slate-500">
-              <div class="flex flex-col items-center gap-2">
-                <i class="fa-regular fa-folder-open text-3xl"></i>
-                <p>{% trans "No records found." %}</p>
-              </div>
-            </td>
-          </tr>
+        <tr>
+          <td colspan="{{ columns|length|add:3 }}" class="px-6 py-16 text-center">
+            <div class="mx-auto flex max-w-sm flex-col items-center">
+              <span class="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 dark:bg-slate-800"><i class="fa-regular fa-folder-open text-2xl"></i></span>
+              {% if chips %}
+              <p class="font-semibold text-slate-700 dark:text-slate-200">{% if LANGUAGE_CODE == 'en' %}Nothing matches{% else %}مفيش نتايج مطابقة{% endif %}</p>
+              <a href="{{ clear_url }}" class="mt-2 text-sm font-semibold text-brand-600 hover:underline">{% if LANGUAGE_CODE == 'en' %}Clear the filters{% else %}امسح التصفية{% endif %}</a>
+              {% else %}
+              <p class="font-semibold text-slate-700 dark:text-slate-200">{% if LANGUAGE_CODE == 'en' %}Nothing here yet{% else %}لسه مفيش حاجة هنا{% endif %}</p>
+              {% if can_add %}<a href="{{ create_url }}" class="mt-3 inline-flex h-10 items-center gap-2 rounded-xl bg-brand-600 px-4 text-sm font-bold text-white hover:bg-brand-700"><i class="fa-solid fa-plus"></i> {% if LANGUAGE_CODE == 'en' %}Add the first one{% else %}أضف أول واحد{% endif %}</a>{% endif %}
+              {% endif %}
+            </div>
+          </td>
+        </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-  </form>
 
-  {% include "dashboard/partials/pagination.html" %}
-</div>
+  <!-- Pagination -->
+  {% if page_obj %}
+  <div class="flex flex-wrap items-center gap-3 border-t border-slate-100 px-4 py-3 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">
+    <span class="tabular-nums">{{ page_obj.start_index }}–{{ page_obj.end_index }} {% if LANGUAGE_CODE == 'en' %}of{% else %}من{% endif %} {{ total_count }}</span>
+    <span class="flex items-center gap-1">
+      {% if LANGUAGE_CODE == 'en' %}Rows{% else %}في الصفحة{% endif %}:
+      {% for n, url in per_page_options %}
+      <a href="{{ url }}" class="rounded-md px-2 py-1 tabular-nums {% if n == per_page %}bg-slate-100 font-bold text-slate-800 dark:bg-slate-800 dark:text-white{% else %}hover:bg-slate-100 dark:hover:bg-slate-800{% endif %}">{{ n }}</a>
+      {% endfor %}
+    </span>
+    {% if page_obj.paginator.num_pages > 1 %}
+    <nav class="ms-auto flex items-center gap-1" aria-label="Pages">
+      {% if prev_url %}<a href="{{ prev_url }}" class="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Previous"><i class="fa-solid {% if LANGUAGE_CODE == 'en' %}fa-chevron-left{% else %}fa-chevron-right{% endif %} text-xs"></i></a>{% endif %}
+      {% for p, url in page_links %}
+        {% if p == '...' %}<span class="px-1">…</span>
+        {% elif p == page_obj.number %}<span class="flex h-9 min-w-9 items-center justify-center rounded-lg bg-brand-600 px-2 font-bold tabular-nums text-white">{{ p }}</span>
+        {% else %}<a href="{{ url }}" class="flex h-9 min-w-9 items-center justify-center rounded-lg px-2 tabular-nums hover:bg-slate-100 dark:hover:bg-slate-800">{{ p }}</a>{% endif %}
+      {% endfor %}
+      {% if next_url %}<a href="{{ next_url }}" class="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Next"><i class="fa-solid {% if LANGUAGE_CODE == 'en' %}fa-chevron-right{% else %}fa-chevron-left{% endif %} text-xs"></i></a>{% endif %}
+    </nav>
+    {% endif %}
+  </div>
+  {% endif %}
+</form>
 
+<!-- One small form per row action (forms cannot be nested inside the table form) -->
+{% for obj in object_list %}
+  {% if can_add %}<form id="row-dup-{{ obj.pk }}" method="post" action="{% url 'dashboard:duplicate' section obj.pk %}" class="hidden">{% csrf_token %}</form>{% endif %}
+  {% if can_change and has_status %}
+  <form id="row-off-{{ obj.pk }}" method="post" action="{% url 'dashboard:archive' section obj.pk %}" class="hidden">{% csrf_token %}</form>
+  <form id="row-on-{{ obj.pk }}" method="post" action="{% url 'dashboard:restore' section obj.pk %}" class="hidden">{% csrf_token %}</form>
+  {% endif %}
+{% endfor %}
+{% endblock content %}
+
+{% block extra_js %}
 <script>
-  document.addEventListener('DOMContentLoaded', function() {
-    const selectAll = document.getElementById('selectAll');
-    const rowBoxes = document.querySelectorAll('.row-checkbox');
-    const bulkBtns = document.querySelectorAll('.bulk-btn');
-
-    function updateButtons() {
-      const any = Array.from(rowBoxes).some(c => c.checked);
-      bulkBtns.forEach(b => b.disabled = !any);
-    }
-
-    selectAll?.addEventListener('change', function() {
-      rowBoxes.forEach(cb => cb.checked = selectAll.checked);
-      updateButtons();
-    });
-
-    rowBoxes.forEach(cb => cb.addEventListener('change', updateButtons));
-  });
-
-  function submitBulk(action) {
-    const boxes = document.querySelectorAll('.row-checkbox:checked');
-    if (!boxes.length) return;
-    const form = document.getElementById('bulkForm');
-    document.getElementById('bulkActionInput').value = action;
-    // remove old selected inputs
-    form.querySelectorAll('input[name="selected_ids"]').forEach(i => i.remove());
-    boxes.forEach(cb => {
-      const input = document.createElement('input');
-      input.type = 'hidden';
-      input.name = 'selected_ids';
-      input.value = cb.value;
-      form.appendChild(input);
-    });
-    form.submit();
+  function bulk() {
+    return {
+      count: 0,
+      boxes() { return Array.from(this.$root.querySelectorAll('.row-box')); },
+      update() { this.count = this.boxes().filter(b => b.checked).length; },
+      toggleAll(e) { this.boxes().forEach(b => b.checked = e.target.checked); this.update(); },
+      clear() { this.boxes().forEach(b => b.checked = false); this.$root.querySelector('thead input').checked = false; this.update(); },
+      run(action, question) {
+        if (question && !window.confirm(question)) return;
+        this.$refs.action.value = action;
+        this.$root.submit();
+      },
+    };
   }
 </script>
-{% endblock content %}
+{% endblock %}

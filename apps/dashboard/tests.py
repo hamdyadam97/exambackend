@@ -171,3 +171,118 @@ class DashboardRolesTests(TestCase):
         c.force_login(owner)
         form = c.get('/admin/users/create/').content.decode()
         self.assertIn('name="groups"', form)
+
+
+class DashboardDataEntryTests(TestCase):
+    """The redesigned lists: search, export, Excel import and the one-page question form."""
+
+    def setUp(self):
+        from apps.exams.models import Question, Answer
+        self.owner = User.objects.create_superuser(phone='+962790000501', password='x12345678', email='o5@t.com')
+        self.client.force_login(self.owner)
+        self.exam = Category.objects.create(name='Board', level=1)
+        self.spec = Category.objects.create(name='Medicine', level=2, parent=self.exam)
+        self.subj = Category.objects.create(name='Cardiology', level=3, parent=self.spec)
+        self.q = Question.objects.create(text_question='<p>Old question about the heart</p>', category=self.exam,
+                                         sub_category=self.spec, sub_subcategory=self.subj, status=Question.ACTIVE)
+        self.answers = [Answer.objects.create(question=self.q, answer_option=f'<p>{t}</p>') for t in ('Aorta', 'Vein', 'Lung')]
+        self.q.correct_answer = self.answers[0]
+        self.q.save()
+
+    def test_list_search_filters_and_export(self):
+        res = self.client.get('/admin/questions/', {'q': 'heart', 'f_sub_category': self.spec.pk})
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'Old question about the heart')
+        self.assertContains(res, 'Cardiology')
+        self.assertNotContains(self.client.get('/admin/questions/', {'q': 'kidney'}), 'Old question about the heart')
+        res = self.client.get('/admin/questions/', {'q': 'heart', 'export': 'xlsx'})
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('spreadsheet', res['Content-Type'])
+        from openpyxl import load_workbook
+        import io
+        sheet = load_workbook(io.BytesIO(res.content)).active
+        rows = list(sheet.values)
+        self.assertEqual(rows[1][1], 'Old question about the heart')
+        self.assertEqual(rows[1][2:5], ('Aorta', 'Vein', 'Lung'))
+        self.assertEqual(self.client.get('/admin/users/', {'export': 'csv'}).status_code, 200)
+
+    def _upload(self, rows):
+        from apps.dashboard.tabular import write_xlsx, QuestionTable
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        content = write_xlsx(QuestionTable.HEADERS, rows)
+        return SimpleUploadedFile('q.xlsx', content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+
+    def test_import_preview_then_confirm(self):
+        from apps.exams.models import Question
+        self.assertEqual(self.client.get('/admin/questions/import/', {'template': '1'}).status_code, 200)
+        rows = [
+            ['', 'New question?', 'One', 'Two', 'Three', '', '', '', 'B', 'Because', 'Board', 'Medicine', 'Cardiology', 'سهل', 'نشط', 'لا', ''],
+            ['', 'Broken question', 'Only one', '', '', '', '', '', 'A', '', '', '', '', '', '', '', ''],
+            [self.q.pk, 'Old question about the heart', 'Aorta', 'Vein', 'Lung', '', '', '', 'C', '', '', '', '', '', '', '', ''],
+        ]
+        res = self.client.post('/admin/questions/import/', {'file': self._upload(rows)})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual((res.context['created'], res.context['updated'], res.context['bad']), (1, 1, 1))
+        self.assertEqual(Question.objects.count(), 1)  # nothing saved before confirming
+        token = res.context['token']
+        res = self.client.post('/admin/questions/import/', {'token': token})  # errors not skipped -> refused
+        self.assertEqual(Question.objects.count(), 1)
+        res = self.client.post('/admin/questions/import/', {'token': token, 'skip_errors': '1'})
+        self.assertRedirects(res, '/admin/questions/', fetch_redirect_response=False)
+        new = Question.objects.exclude(pk=self.q.pk).get()
+        self.assertEqual(new.correct_answer.answer_option, '<p>Two</p>')
+        self.assertEqual((new.sub_subcategory, new.difficulty), (self.subj, 1))
+        self.q.refresh_from_db()
+        self.assertEqual(self.q.text_question, '<p>Old question about the heart</p>')  # formatting kept
+        self.assertEqual(self.q.correct_answer, self.answers[2])
+
+    def _post(self, url, **extra):
+        data = {
+            'text_question': 'What pumps blood?', 'category': self.exam.pk, 'sub_category': self.spec.pk,
+            'sub_subcategory': self.subj.pk, 'difficulty': '2', 'status': '1',
+            'answers-TOTAL_FORMS': '6', 'answers-INITIAL_FORMS': '0', 'answers-MIN_NUM_FORMS': '0', 'answers-MAX_NUM_FORMS': '6',
+            'answers-0-answer_option': 'Heart', 'answers-1-answer_option': 'Liver', 'correct': '0',
+        }
+        data.update(extra)
+        return self.client.post(url, data)
+
+    def test_question_form_save_and_add_another_keeps_classification(self):
+        from apps.exams.models import Question
+        self.assertEqual(self.client.get('/admin/questions/create/').status_code, 200)
+        res = self._post('/admin/questions/create/', next='add')
+        new = Question.objects.exclude(pk=self.q.pk).get()
+        self.assertEqual(new.text_question, '<p>What pumps blood?</p>')
+        self.assertEqual(new.correct_answer.answer_option, '<p>Heart</p>')
+        self.assertTrue(res.url.startswith('/admin/questions/create/?'))
+        page = self.client.get(res.url).content.decode()
+        self.assertIn(f"exam: '{self.exam.pk}'", page)
+        self.assertIn(f"subj: '{self.subj.pk}'", page)
+
+    def test_question_form_needs_two_options_and_a_correct_one(self):
+        from apps.exams.models import Question
+        res = self._post('/admin/questions/create/', **{'answers-1-answer_option': ''})
+        self.assertContains(res, 'لازم اختيارين على الأقل')
+        res = self._post('/admin/questions/create/', correct='3')
+        self.assertContains(res, 'علّم الإجابة الصحيحة')
+        self.assertEqual(Question.objects.count(), 1)
+
+    def test_editing_shows_plain_text_and_keeps_untouched_html(self):
+        res = self.client.get(f'/admin/questions/{self.q.pk}/edit/')
+        self.assertContains(res, 'Old question about the heart</textarea>')
+        self.assertNotContains(res, '&lt;p&gt;Old question')
+        data = {
+            'text_question': 'Old question about the heart', 'category': self.exam.pk, 'sub_category': self.spec.pk,
+            'sub_subcategory': self.subj.pk, 'status': '1', 'difficulty': '',
+            'answers-TOTAL_FORMS': '6', 'answers-INITIAL_FORMS': '3', 'answers-MIN_NUM_FORMS': '0', 'answers-MAX_NUM_FORMS': '6',
+            'correct': '1',
+        }
+        for i, a in enumerate(self.answers):
+            data[f'answers-{i}-id'] = a.pk
+            data[f'answers-{i}-question'] = self.q.pk
+            data[f'answers-{i}-answer_option'] = ['Aorta', 'Vein', ''][i]  # third emptied -> removed
+        res = self.client.post(f'/admin/questions/{self.q.pk}/edit/', data)
+        self.assertEqual(res.status_code, 302, getattr(res, 'context', None) and res.context['answer_formset'].non_form_errors())
+        self.q.refresh_from_db()
+        self.assertEqual(self.q.text_question, '<p>Old question about the heart</p>')
+        self.assertEqual(self.q.correct_answer, self.answers[1])
+        self.assertEqual(self.q.answers.count(), 2)

@@ -1,40 +1,110 @@
 {% extends "dashboard/base.html" %}
 {% load i18n dashboard_tags %}
 
-{% block title %}{% trans "Import" %} {{ config.verbose_name|ar }}{% endblock %}
-{% block page_title %}{% trans "Import" %} {{ config.verbose_name|ar }}{% endblock %}
+{% block title %}استيراد - {{ section_title }}{% endblock %}
+{% block page_header %}{% endblock %}
 
 {% block content %}
-<div class="max-w-2xl mx-auto">
-  <div class="admin-card rounded-2xl p-6 shadow-sm mb-6 flex items-center gap-4">
-    <div class="w-14 h-14 rounded-xl bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-      <i class="fa-solid fa-file-import text-2xl"></i>
-    </div>
+<div class="mx-auto max-w-4xl">
+  <div class="mb-6 flex flex-wrap items-center gap-3">
+    <a href="{{ list_url }}" class="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900" aria-label="رجوع"><i class="fa-solid fa-arrow-right ltr:rotate-180"></i></a>
     <div>
-      <h2 class="text-xl font-bold text-slate-800 dark:text-slate-100">{% trans "Import" %} {{ config.verbose_name|ar }}</h2>
-      <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">{% trans "Upload a CSV file with column headers matching the model fields." %}</p>
+      <p class="text-sm text-slate-500">{{ section_title }}</p>
+      <h1 class="text-2xl font-bold text-slate-900 dark:text-white">استيراد من Excel</h1>
     </div>
   </div>
 
-  <form method="post" enctype="multipart/form-data" class="admin-card rounded-2xl shadow-sm p-6 lg:p-8">
+  <!-- Steps -->
+  <ol class="mb-6 grid grid-cols-3 gap-2 text-sm">
+    {% for label in "نزّل النموذج واملاه,ارفع الملف,راجع ووافق"|split:"," %}
+    <li class="flex items-center gap-2 rounded-xl border px-3 py-2.5 {% if preview and forloop.counter == 3 or not preview and forloop.counter < 3 %}border-brand-300 bg-brand-50 font-semibold text-brand-800 dark:border-brand-800 dark:bg-brand-500/10 dark:text-brand-200{% else %}border-slate-200 text-slate-500 dark:border-slate-800{% endif %}">
+      <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full {% if preview and forloop.counter < 3 %}bg-emerald-600 text-white{% else %}bg-white text-slate-700 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700{% endif %} text-xs font-bold">{% if preview and forloop.counter < 3 %}<i class="fa-solid fa-check"></i>{% else %}{{ forloop.counter }}{% endif %}</span>
+      {{ label }}
+    </li>
+    {% endfor %}
+  </ol>
+
+  {% if not preview %}
+  <div class="grid gap-5 md:grid-cols-2">
+    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <h2 class="mb-1 font-bold text-slate-900 dark:text-white">1. نزّل النموذج</h2>
+      <p class="mb-4 text-sm text-slate-500">ملف Excel فيه الأعمدة المطلوبة وصف مثال وورقة فيها طريقة الاستخدام.</p>
+      <a href="?template=1" class="inline-flex h-11 items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 text-sm font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-300"><i class="fa-solid fa-file-excel"></i> نزّل النموذج</a>
+      <p class="mt-4 text-sm text-slate-500"><i class="fa-solid fa-lightbulb me-1 text-amber-500"></i> عايز تعدّل حاجات موجودة؟ اعمل <a href="{{ list_url }}" class="font-semibold text-brand-600 hover:underline">تصدير</a> من القائمة، عدّل في الملف، وارفعه هنا. الصفوف اللي فيها "الرقم" بتتعدّل، والفاضية بتتضاف جديدة.</p>
+    </section>
+
+    <form method="post" enctype="multipart/form-data" x-data="{ name: '', over: false }" class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      {% csrf_token %}
+      <h2 class="mb-1 font-bold text-slate-900 dark:text-white">2. ارفع الملف</h2>
+      <p class="mb-4 text-sm text-slate-500">Excel (.xlsx) أو CSV. مفيش حاجة بتتحفظ قبل ما تشوف المعاينة.</p>
+      <label @dragover.prevent="over = true" @dragleave="over = false" @drop="over = false"
+             :class="over ? 'border-brand-500 bg-brand-50 dark:bg-brand-500/10' : 'border-slate-300 dark:border-slate-700'"
+             class="relative flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-8 text-center transition hover:border-brand-400">
+        <input type="file" name="file" accept=".xlsx,.csv" required @change="name = $event.target.files[0]?.name || ''" class="absolute inset-0 cursor-pointer opacity-0">
+        <i class="fa-solid fa-cloud-arrow-up mb-2 text-3xl text-slate-400"></i>
+        <span x-show="!name" class="text-sm text-slate-600 dark:text-slate-300">اسحب الملف هنا أو <span class="font-semibold text-brand-600">اختاره</span></span>
+        <span x-show="name" x-cloak x-text="name" class="text-sm font-semibold text-slate-900 dark:text-white"></span>
+      </label>
+      <button type="submit" :disabled="!name" class="mt-4 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-5 text-sm font-bold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"><i class="fa-solid fa-eye"></i> اعرض المعاينة</button>
+    </form>
+  </div>
+
+  {% else %}
+  <!-- Preview -->
+  <div class="mb-5 grid gap-3 sm:grid-cols-3">
+    <div class="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"><p class="text-sm text-slate-500">جديد</p><p class="text-2xl font-bold tabular-nums text-emerald-600">{{ created }}</p></div>
+    <div class="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"><p class="text-sm text-slate-500">هيتعدّل</p><p class="text-2xl font-bold tabular-nums text-brand-600">{{ updated }}</p></div>
+    <div class="rounded-2xl border p-4 {% if bad %}border-rose-200 bg-rose-50 dark:border-rose-900/40 dark:bg-rose-500/10{% else %}border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900{% endif %}"><p class="text-sm text-slate-500">فيه أخطاء</p><p class="text-2xl font-bold tabular-nums {% if bad %}text-rose-600{% else %}text-slate-400{% endif %}">{{ bad }}</p></div>
+  </div>
+
+  {% if truncated %}<p class="mb-4 rounded-xl bg-amber-50 px-4 py-2.5 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">الملف كبير: هيتقرا أول {{ total }} صف بس. قسّم الباقي على ملف تاني.</p>{% endif %}
+
+  <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900" x-data="{ onlyBad: {% if bad %}true{% else %}false{% endif %} }">
+    <div class="flex flex-wrap items-center gap-3 border-b border-slate-100 px-4 py-3 text-sm dark:border-slate-800">
+      <span class="font-semibold text-slate-800 dark:text-slate-100"><i class="fa-solid fa-file-excel me-1 text-emerald-600"></i> {{ filename }}</span>
+      <span class="text-slate-500">{{ total }} صف</span>
+      {% if bad %}<label class="ms-auto flex items-center gap-2 text-slate-600 dark:text-slate-300"><input type="checkbox" x-model="onlyBad" class="h-4 w-4 accent-[#1d63d8]"> اعرض الأخطاء بس</label>{% endif %}
+    </div>
+    <div class="max-h-[460px] overflow-y-auto">
+      <table class="w-full text-sm">
+        <thead class="sticky top-0 bg-slate-50 text-xs font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+          <tr><th class="w-20 px-4 py-2.5 text-start">صف</th><th class="w-28 px-4 py-2.5 text-start">العملية</th><th class="px-4 py-2.5 text-start">البيان</th></tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+          {% for r in rows %}
+          <tr {% if not r.errors %}x-show="!onlyBad"{% endif %} class="{% if r.errors %}bg-rose-50/60 dark:bg-rose-500/5{% endif %}">
+            <td class="px-4 py-2.5 align-top tabular-nums text-slate-400">{{ r.number }}</td>
+            <td class="px-4 py-2.5 align-top">
+              {% if r.errors %}<span class="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">خطأ</span>
+              {% elif r.action == 'create' %}<span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">جديد</span>
+              {% else %}<span class="rounded-full bg-brand-100 px-2 py-0.5 text-xs font-bold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">تعديل</span>{% endif %}
+            </td>
+            <td class="px-4 py-2.5 align-top">
+              <p class="text-slate-800 dark:text-slate-100">{{ r.label|default:"—" }}</p>
+              {% for e in r.errors %}<p class="mt-1 text-rose-600 dark:text-rose-400"><i class="fa-solid fa-circle-exclamation me-1 text-xs"></i>{{ e }}</p>{% endfor %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if more %}<p class="border-t border-slate-100 px-4 py-3 text-center text-sm text-slate-500 dark:border-slate-800">و{{ more }} صف كمان مش ظاهرين هنا (بيتحسبوا في الأرقام فوق).</p>{% endif %}
+    </div>
+  </div>
+
+  <form method="post" class="sticky bottom-0 z-10 mt-5 rounded-2xl border border-slate-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-950/95" x-data="{ skip: false }">
     {% csrf_token %}
-    <div class="mb-6">
-      <label class="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">{% trans "CSV File" %}</label>
-      <input type="file" name="file" accept=".csv,text/csv" required
-             class="block w-full text-sm text-slate-600 dark:text-slate-300 file:me-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100">
-    </div>
-    <div class="mb-6 rounded-xl bg-slate-50 dark:bg-slate-800/50 p-4">
-      <p class="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">{% trans "Expected columns" %}</p>
-      <code class="block text-xs text-slate-600 dark:text-slate-300 break-all">{{ sample_header }}</code>
-    </div>
-    <div class="flex items-center justify-end gap-3">
-      <a href="{% url 'dashboard:list' section %}" class="px-5 py-3 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-sm font-medium transition">
-        {% trans "Cancel" %}
-      </a>
-      <button type="submit" class="px-5 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-sm font-medium shadow-sm transition inline-flex items-center gap-2">
-        <i class="fa-solid fa-upload"></i> {% trans "Import" %}
+    <input type="hidden" name="token" value="{{ token }}">
+    <div class="flex flex-wrap items-center gap-3">
+      {% if bad %}
+      <label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200"><input type="checkbox" name="skip_errors" value="1" x-model="skip" class="h-4 w-4 accent-[#1d63d8]"> تجاهل الـ {{ bad }} صف اللي فيهم أخطاء واحفظ الباقي</label>
+      {% endif %}
+      <button type="submit" {% if bad %}:disabled="!skip"{% endif %} {% if not created and not updated %}disabled{% endif %}
+              class="inline-flex h-11 items-center gap-2 rounded-xl bg-brand-600 px-5 text-sm font-bold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50">
+        <i class="fa-solid fa-check"></i> احفظ {{ created|add:updated }} صف
       </button>
+      <a href="" class="ms-auto inline-flex h-11 items-center px-3 text-sm font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white">ارفع ملف تاني</a>
     </div>
   </form>
+  {% endif %}
 </div>
 {% endblock content %}

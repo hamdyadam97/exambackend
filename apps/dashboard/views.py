@@ -1,4 +1,5 @@
 from datetime import timedelta
+from django.db import transaction
 from django.db.models import Count, F, Sum, Q
 from django.db.models.functions import TruncDate
 from django import forms
@@ -7,9 +8,11 @@ import csv
 import io
 from django.http import Http404, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
+import os
 from django.utils import timezone
 from django.utils.translation import gettext as _
+from apps.dashboard.arabic import to_arabic
 from django.utils.decorators import method_decorator
 from django.views.generic import TemplateView, ListView, CreateView, UpdateView, DeleteView, View
 from django.contrib import messages
@@ -24,7 +27,7 @@ from apps.payments.models import PaymentTransaction, Invoice
 
 from apps.dashboard.registry import get_config
 from apps.dashboard.forms import BaseDashboardForm, UserDashboardForm
-from apps.dashboard.exam_forms import QuestionForm, AnswerFormSet
+from apps.dashboard.exam_forms import QuestionForm, answer_formset
 
 
 class StaffRequiredMixin(UserPassesTestMixin):
@@ -114,6 +117,22 @@ class DashboardView(StaffRequiredMixin, TemplateView):
         ctx['users_chart'] = [users_daily.get(d, 0) for d in ctx['chart_labels']]
         ctx['transactions_chart'] = [transactions_daily.get(d, 0) if ctx['can_money'] else 0 for d in ctx['chart_labels']]
         ctx['trails_chart'] = [trails_daily.get(d, 0) for d in ctx['chart_labels']]
+
+        ctx['can_questions'] = can(user, 'exams.view_question')
+        ctx['can_add_question'] = can(user, 'exams.add_question')
+        ctx['can_support'] = can(user, 'content.view_supportrequest')
+        if ctx['can_questions']:
+            live = Question.objects.filter(deleted_at__isnull=True)
+            ctx['bank'] = {
+                'active': live.filter(status=Question.ACTIVE).count(),
+                'inactive': live.filter(status=Question.INACTIVE).count(),
+                'review': live.filter(needs_review=True).count(),
+                'week': live.filter(created_at__gte=today - timedelta(days=7)).count(),
+            }
+        if ctx['can_money']:
+            month_start = timezone.localtime(today).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            ctx['stats']['revenue_month'] = PaymentTransaction.objects.filter(
+                is_success=True, created_at__gte=month_start).aggregate(total=Sum('amount'))['total'] or 0
 
         ctx['stats']['users_growth_subtext'] = _('+{count} in last 30 days').format(count=ctx['stats']['users_last_30'])
         ctx['stats']['transactions_subtext'] = _('{count} successful transactions').format(count=ctx['stats']['transactions'])
@@ -234,13 +253,24 @@ class ModelCRUDMixin(StaffRequiredMixin):
         return self.model.objects.all()
 
     def get_success_url(self):
+        if self.request.method == 'POST' and self.request.POST.get('next') == 'add':
+            return reverse('dashboard:create', args=[self.section])
         return reverse_lazy('dashboard:list', kwargs={'section': self.section})
 
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(self.request, 'اتحفظ.')
+        return response
+
     def get_context_data(self, **kwargs):
+        from apps.dashboard.menu import section_label
         ctx = super().get_context_data(**kwargs)
         ctx['config'] = self.config
         ctx['section'] = self.section
         ctx['model_meta'] = self.model_meta
+        ctx['section_title'] = section_label(self.section, getattr(self.request, 'LANGUAGE_CODE', 'ar') or 'ar')
+        ctx['list_url'] = reverse('dashboard:list', args=[self.section])
+        ctx['has_status'] = any(f.name == 'status' for f in self.model._meta.fields)
         ctx['breadcrumb'] = self._build_breadcrumb(ctx.get('action'), ctx.get('object'))
         return ctx
 
@@ -270,136 +300,177 @@ class ModelCRUDMixin(StaffRequiredMixin):
 class ModelListView(ModelCRUDMixin, ListView):
     template_name = 'dashboard/crud/list.html'
     required_permission = 'view'
-    paginate_by = 25
     context_object_name = 'object_list'
+    PER_PAGE = (25, 50, 100)
+
+    def get_paginate_by(self, queryset):
+        try:
+            value = int(self.request.GET.get('per_page', 25))
+        except ValueError:
+            value = 25
+        return value if value in self.PER_PAGE else 25
 
     def get(self, request, *args, **kwargs):
-        if request.GET.get('export') == 'csv' and self.config.get('exportable', False):
-            return self._export_csv()
+        kind = request.GET.get('export')
+        if kind in ('xlsx', 'csv') and self.config.get('exportable', False):
+            from apps.dashboard.tabular import file_response, table_for
+            content = table_for(self.section, self.model, self.config).export(self.get_queryset(), kind)
+            stamp = timezone.localtime().strftime('%Y-%m-%d')
+            return file_response(content, f'{self.section}-{stamp}.{kind}', kind)
         return super().get(request, *args, **kwargs)
 
-    def _export_csv(self):
-        response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = f'attachment; filename="{self.section}.csv"'
-        writer = csv.writer(response)
-        headers = [self.model_meta.get_field(col).verbose_name for col in self.config.get('list_display', ['__str__'])]
-        writer.writerow(headers)
-        for obj in self.get_queryset()[:5000]:
-            row = []
-            for col in self.config.get('list_display', ['__str__']):
-                row.append(getattr(obj, col, '') or '')
-            writer.writerow(row)
-        return response
+    # ----- filters
+    def _filter_specs(self):
+        """[(param, field_name, label, options)] for this section."""
+        from apps.dashboard.labels import field_label
+        specs = []
+        if self.section == 'questions':
+            exam = self.request.GET.get('f_category')
+            spec = self.request.GET.get('f_sub_category')
+            exams = Category.objects.filter(level=1).order_by('order', 'name')
+            specs.append(('f_category', 'category', 'الامتحان', [(str(c.pk), c.name) for c in exams]))
+            specialties = Category.objects.filter(level=2).order_by('order', 'name')
+            if exam:
+                specialties = specialties.filter(parent_id=exam)
+            specs.append(('f_sub_category', 'sub_category', 'التخصص', [(str(c.pk), c.name) for c in specialties]))
+            subjects = Category.objects.filter(level=3).order_by('order', 'name')
+            if spec:
+                subjects = subjects.filter(parent_id=spec)
+            elif exam:
+                subjects = subjects.filter(parent__parent_id=exam)
+            specs.append(('f_sub_subcategory', 'sub_subcategory', 'المادة', [(str(c.pk), c.name) for c in subjects[:400]]))
+        for field_name in self.config.get('list_filter', []):
+            if self.section == 'questions' and field_name in ('category', 'sub_category', 'sub_subcategory', 'answer_type'):
+                continue
+            field = self.model._meta.get_field(field_name)
+            if field.choices:
+                options = [(str(v), to_arabic(str(l))) for v, l in field.choices]
+            elif field.get_internal_type() == 'BooleanField':
+                options = [('1', 'نعم'), ('0', 'لا')]
+            elif field.is_relation and field.related_model:
+                options = [(str(o.pk), str(o)) for o in field.related_model.objects.all()[:100]]
+            else:
+                options = [(str(v), str(v)) for v in self.model.objects.values_list(field_name, flat=True).distinct()[:100] if v not in (None, '')]
+            specs.append((f'f_{field_name}', field_name, field_label(self.model, field_name), options))
+        return specs
 
     def get_queryset(self):
         qs = super().get_queryset()
         if hasattr(self.model, 'deleted_at'):
             qs = qs.filter(deleted_at__isnull=True)
+        if self.section == 'questions':
+            qs = qs.select_related('category', 'sub_category', 'sub_subcategory')
 
-        # Search
+        q = (self.request.GET.get('q') or '').strip()
         search_fields = self.config.get('search_fields', [])
-        q = self.request.GET.get('q')
         if q and search_fields:
             query = Q()
             for field in search_fields:
                 query |= Q(**{f'{field}__icontains': q})
+            if q.isdigit():
+                query |= Q(pk=int(q))
             qs = qs.filter(query)
 
-        # Filters
-        list_filter = self.config.get('list_filter', [])
-        for field_name in list_filter:
-            value = self.request.GET.get(f'f_{field_name}')
-            if value:
-                field = self.model._meta.get_field(field_name)
-                if field.is_relation:
-                    qs = qs.filter(**{f'{field_name}__id': value})
-                elif field.get_internal_type() == 'BooleanField':
-                    qs = qs.filter(**{field_name: value == '1'})
-                else:
-                    qs = qs.filter(**{field_name: value})
+        for param, field_name, _, _ in self._filter_specs():
+            value = self.request.GET.get(param)
+            if not value:
+                continue
+            field = self.model._meta.get_field(field_name)
+            if field.is_relation:
+                qs = qs.filter(**{f'{field_name}_id': value})
+            elif field.get_internal_type() == 'BooleanField':
+                qs = qs.filter(**{field_name: value == '1'})
+            else:
+                qs = qs.filter(**{field_name: value})
 
-        # Ordering
         ordering = self.request.GET.get('ordering')
-        valid_fields = set(self.config.get('list_display', []))
-        if ordering:
-            bare = ordering.lstrip('-')
-            if bare in valid_fields or bare in (f.name for f in self.model._meta.fields):
-                qs = qs.order_by(ordering)
-        elif not self.model._meta.ordering:
+        allowed = {f.name for f in self.model._meta.fields}
+        if ordering and ordering.lstrip('-') in allowed:
+            qs = qs.order_by(ordering, '-pk')
+        else:
             qs = qs.order_by('-pk')
         return qs
 
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx['search_query'] = self.request.GET.get('q', '')
-        ctx['list_display'] = self.config.get('list_display', ['__str__'])
-        ctx['filters'] = self._build_filters()
-        ctx['can_export'] = self.config.get('exportable', False)
-        ctx['can_import'] = self.config.get('importable', False)
-        ctx['has_active_filters'] = any(f['current'] for f in ctx['filters'])
-        ctx['current_ordering'] = self.request.GET.get('ordering', '')
-        ctx['query_string'] = self._query_string_for_pagination()
-        ctx['page_range'] = self._page_range(ctx.get('page_obj'))
-        return ctx
+    def _url(self, **changes):
+        params = self.request.GET.copy()
+        for key in ('page', 'export'):
+            params.pop(key, None)
+        for key, value in changes.items():
+            if value in (None, ''):
+                params.pop(key, None)
+            else:
+                params[key] = value
+        encoded = params.urlencode()
+        return f'?{encoded}' if encoded else self.request.path
 
-    def _query_string_for_pagination(self):
-        params = []
-        q = self.request.GET.get('q')
-        if q:
-            params.append(f'q={q}')
-        for field_name in self.config.get('list_filter', []):
-            value = self.request.GET.get(f'f_{field_name}')
-            if value:
-                params.append(f'f_{field_name}={value}')
-        return '&' + '&'.join(params) if params else ''
+    def get_context_data(self, **kwargs):
+        from apps.dashboard.labels import field_label
+        from apps.dashboard.menu import section_icon, section_label
+        ctx = super().get_context_data(**kwargs)
+        lang = (self.request.LANGUAGE_CODE if hasattr(self.request, 'LANGUAGE_CODE') else 'ar') or 'ar'
+        ctx['section_title'] = section_label(self.section, lang)
+        ctx['section_icon'] = section_icon(self.section)
+        ctx['search_query'] = self.request.GET.get('q', '')
+        ordering = self.request.GET.get('ordering', '')
+        sortable = {f.name for f in self.model._meta.fields}
+        ctx['columns'] = [{
+            'name': col,
+            'label': field_label(self.model, col),
+            'sortable': col in sortable,
+            'sort_url': self._url(ordering=('' if ordering == f'-{col}' else f'-{col}' if ordering == col else col)) if col in sortable else '',
+            'sorted': 'asc' if ordering == col else 'desc' if ordering == f'-{col}' else '',
+        } for col in self.config.get('list_display', ['__str__'])]
+        filters, chips = [], []
+        for param, field_name, label, options in self._filter_specs():
+            current = self.request.GET.get(param, '')
+            filters.append({'name': param, 'label': label, 'options': options, 'current': current})
+            if current:
+                chosen = next((l for v, l in options if v == current), current)
+                remove = {param: ''}
+                if param == 'f_category':
+                    remove.update(f_sub_category='', f_sub_subcategory='')
+                elif param == 'f_sub_category':
+                    remove['f_sub_subcategory'] = ''
+                chips.append({'label': label, 'value': chosen, 'remove_url': self._url(**remove)})
+        if ctx['search_query']:
+            chips.insert(0, {'label': 'بحث', 'value': ctx['search_query'], 'remove_url': self._url(q='')})
+        ctx['filters'] = filters
+        ctx['chips'] = chips
+        ctx['clear_url'] = self.request.path
+        ctx['can_export'] = self.config.get('exportable', False)
+        ctx['can_import'] = self.config.get('importable', False) and self._check_permission('add')
+        ctx['can_add'] = self._check_permission('add')
+        ctx['can_change'] = self._check_permission('change')
+        ctx['can_delete'] = self._check_permission('delete')
+        ctx['has_status'] = any(f.name == 'status' for f in self.model._meta.fields)
+        ctx['export_xlsx_url'] = self._url(export='xlsx')
+        ctx['export_csv_url'] = self._url(export='csv')
+        ctx['per_page'] = self.get_paginate_by(None)
+        ctx['per_page_options'] = [(n, self._url(per_page=n)) for n in self.PER_PAGE]
+        page = ctx.get('page_obj')
+        ctx['page_links'] = [(p, self._url(page=p) if p != '...' else '') for p in self._page_range(page)]
+        if page:
+            ctx['prev_url'] = self._url(page=page.previous_page_number()) if page.has_previous() else ''
+            ctx['next_url'] = self._url(page=page.next_page_number()) if page.has_next() else ''
+        ctx['total_count'] = page.paginator.count if page else len(ctx['object_list'])
+        ctx['edit_name'] = 'dashboard:question_update' if self.section == 'questions' else 'dashboard:update'
+        ctx['create_url'] = reverse('dashboard:question_create') if self.section == 'questions' else reverse('dashboard:create', args=[self.section])
+        return ctx
 
     def _page_range(self, page_obj):
         if not page_obj:
             return []
-        paginator = page_obj.paginator
-        current = page_obj.number
-        pages = []
-        if paginator.num_pages <= 7:
-            pages = list(range(1, paginator.num_pages + 1))
-        else:
-            pages = [1]
-            if current > 3:
-                pages.append('...')
-            start = max(2, current - 1)
-            end = min(paginator.num_pages - 1, current + 1)
-            pages.extend(range(start, end + 1))
-            if current < paginator.num_pages - 2:
-                pages.append('...')
-            pages.append(paginator.num_pages)
+        total, current = page_obj.paginator.num_pages, page_obj.number
+        if total <= 7:
+            return list(range(1, total + 1))
+        pages = [1]
+        if current > 3:
+            pages.append('...')
+        pages.extend(range(max(2, current - 1), min(total - 1, current + 1) + 1))
+        if current < total - 2:
+            pages.append('...')
+        pages.append(total)
         return pages
-
-    def _build_filters(self):
-        filters = []
-        list_filter = self.config.get('list_filter', [])
-        for field_name in list_filter:
-            field = self.model._meta.get_field(field_name)
-            options = []
-            if field.choices:
-                for value, label in field.choices:
-                    options.append({'value': str(value), 'label': label})
-            elif field.get_internal_type() == 'BooleanField':
-                options = [{'value': '1', 'label': 'Yes'}, {'value': '0', 'label': 'No'}]
-            elif field.is_relation and field.related_model:
-                related = field.related_model.objects.all()[:50]
-                for obj in related:
-                    options.append({'value': str(obj.pk), 'label': str(obj)})
-            else:
-                values = self.model.objects.values_list(field_name, flat=True).distinct()[:50]
-                for value in values:
-                    if value:
-                        options.append({'value': str(value), 'label': str(value)})
-            filters.append({
-                'name': f'f_{field_name}',
-                'label': field.verbose_name,
-                'options': options,
-                'current': self.request.GET.get(f'f_{field_name}', ''),
-            })
-        return filters
 
 
 class ModelCreateView(ModelCRUDMixin, CreateView):
@@ -439,6 +510,7 @@ class ModelDeleteView(ModelCRUDMixin, DeleteView):
             self.object.save(update_fields=['deleted_at'])
         else:
             self.object.delete()
+        messages.success(self.request, 'اتمسح.')
         return HttpResponseRedirect(self.get_success_url())
 
 
@@ -451,13 +523,13 @@ class ModelArchiveView(ModelCRUDMixin, View):
 
     def post(self, request, *args, **kwargs):
         obj = self.get_object()
-        if hasattr(obj, 'deleted_at'):
+        if hasattr(obj, 'status'):
+            obj.status = getattr(self.model, 'INACTIVE', 0)
+            obj.save(update_fields=['status'])
+        elif hasattr(obj, 'deleted_at'):
             obj.deleted_at = timezone.now()
             obj.save(update_fields=['deleted_at'])
-        elif hasattr(obj, 'status'):
-            inactive = getattr(self.model, 'INACTIVE', 0)
-            obj.status = inactive
-            obj.save(update_fields=['status'])
+        messages.success(request, 'اتوقف.')
         return HttpResponseRedirect(reverse_lazy('dashboard:list', kwargs={'section': self.section}))
 
 
@@ -470,13 +542,13 @@ class ModelRestoreView(ModelCRUDMixin, View):
 
     def post(self, request, *args, **kwargs):
         obj = self.get_object()
-        if hasattr(obj, 'deleted_at'):
+        if hasattr(obj, 'status'):
+            obj.status = getattr(self.model, 'ACTIVE', 1)
+            obj.save(update_fields=['status'])
+        elif hasattr(obj, 'deleted_at'):
             obj.deleted_at = None
             obj.save(update_fields=['deleted_at'])
-        elif hasattr(obj, 'status'):
-            active = getattr(self.model, 'ACTIVE', 1)
-            obj.status = active
-            obj.save(update_fields=['status'])
+        messages.success(request, 'اتفعّل.')
         return HttpResponseRedirect(reverse_lazy('dashboard:list', kwargs={'section': self.section}))
 
 
@@ -489,6 +561,7 @@ class ModelDuplicateView(ModelCRUDMixin, View):
 
     def post(self, request, *args, **kwargs):
         obj = self.get_object()
+        source = self.model.objects.get(pk=obj.pk)
         obj.pk = None
         obj._state.adding = True
         # Clear common unique fields
@@ -503,6 +576,17 @@ class ModelDuplicateView(ModelCRUDMixin, View):
                     setattr(obj, attr, f'{value} (copy)')
                     break
         obj.save()
+        if self.model == Question:  # a question is nothing without its options
+            from apps.exams.models import Answer
+            for answer in source.answers.order_by('id'):
+                copy = Answer.objects.create(question=obj, answer_option=answer.answer_option)
+                if answer.id == source.correct_answer_id:
+                    obj.correct_answer = copy
+            obj.status = Question.INACTIVE
+            obj.save(update_fields=['correct_answer', 'status'])
+            messages.success(request, f'اتعمل نسخة رقم {obj.pk} (موقوفة لحد ما تعدّلها).')
+            return HttpResponseRedirect(reverse('dashboard:question_update', args=[obj.pk]))
+        messages.success(request, 'اتعمل نسخة.')
         return HttpResponseRedirect(reverse_lazy('dashboard:list', kwargs={'section': self.section}))
 
 
@@ -528,167 +612,184 @@ class BulkActionView(ModelCRUDMixin, View):
                     obj.delete()
         elif action == 'archive':
             for obj in qs:
-                if hasattr(obj, 'deleted_at'):
-                    obj.deleted_at = timezone.now()
-                    obj.save(update_fields=['deleted_at'])
-                elif hasattr(obj, 'status'):
+                if hasattr(obj, 'status'):
                     obj.status = getattr(self.model, 'INACTIVE', 0)
                     obj.save(update_fields=['status'])
         elif action == 'restore':
             for obj in qs:
-                if hasattr(obj, 'deleted_at'):
-                    obj.deleted_at = None
-                    obj.save(update_fields=['deleted_at'])
-                elif hasattr(obj, 'status'):
+                if hasattr(obj, 'status'):
                     obj.status = getattr(self.model, 'ACTIVE', 1)
                     obj.save(update_fields=['status'])
+        messages.success(request, f'تم على {len(ids)} سجل.')
         return HttpResponseRedirect(request.META.get('HTTP_REFERER') or reverse_lazy('dashboard:list', kwargs={'section': self.section}))
 
 
 class ModelImportView(ModelCRUDMixin, TemplateView):
-    """Generic CSV import for a section."""
+    """Excel/CSV import: upload -> preview with every row's problems -> confirm."""
     template_name = 'dashboard/crud/import.html'
     required_permission = 'add'
+    PREVIEW_ROWS = 200
+
+    def dispatch(self, request, *args, **kwargs):
+        response = super().dispatch(request, *args, **kwargs)
+        return response
+
+    def table(self):
+        from apps.dashboard.tabular import table_for
+        return table_for(self.section, self.model, self.config)
+
+    def get(self, request, *args, **kwargs):
+        if not self.config.get('importable'):
+            raise Http404('Import not available')
+        if request.GET.get('template'):
+            from apps.dashboard.tabular import file_response
+            return file_response(self.table().template(), f'{self.section}-template.xlsx', 'xlsx')
+        return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
+        from apps.dashboard.menu import section_label
         ctx = super().get_context_data(**kwargs)
-        ctx['sample_header'] = ','.join(self.config.get('list_display', ['id']))
+        ctx['section_title'] = section_label(self.section, getattr(self.request, 'LANGUAGE_CODE', 'ar') or 'ar')
+        ctx['list_url'] = reverse('dashboard:list', args=[self.section])
         return ctx
 
     def post(self, request, *args, **kwargs):
-        file = request.FILES.get('file')
-        if not file:
-            messages.error(request, _('No file uploaded.'))
-            return self.get(request, *args, **kwargs)
-        try:
-            decoded = file.read().decode('utf-8-sig')
-            reader = csv.DictReader(io.StringIO(decoded))
-        except Exception as e:
-            messages.error(request, _('Could not parse file: ') + str(e))
-            return self.get(request, *args, **kwargs)
+        from apps.dashboard import tabular
+        if not self.config.get('importable'):
+            raise Http404('Import not available')
+        token = request.POST.get('token')
+        if token:  # step 3: confirmed
+            path = tabular.upload_path(token)
+            if not path or request.session.get('dashboard_import') != {'token': token, 'section': self.section}:
+                messages.error(request, 'الملف انتهت صلاحيته، ارفعه تاني.')
+                return HttpResponseRedirect(request.path)
+            headers, rows = tabular.read_rows(path)
+            results, problem = self.table().check(rows, headers)
+            if problem:
+                messages.error(request, problem)
+                return HttpResponseRedirect(request.path)
+            good = [r for r in results if not r[3]]
+            skip_bad = request.POST.get('skip_errors') == '1'
+            if len(good) != len(results) and not skip_bad:
+                messages.error(request, 'فيه صفوف فيها أخطاء. صلّحها في الملف، أو علّم "تجاهل الصفوف اللي فيها أخطاء".')
+                return HttpResponseRedirect(request.path)
+            self.table().apply(good)
+            os.remove(path)
+            request.session.pop('dashboard_import', None)
+            created = sum(1 for r in good if r[1] == 'create')
+            updated = len(good) - created
+            messages.success(request, f'تم: {created} جديد، و{updated} اتعدّل' + (f'، واتجاهل {len(results) - len(good)} صف فيه أخطاء.' if len(good) != len(results) else '.'))
+            return HttpResponseRedirect(reverse('dashboard:list', args=[self.section]))
 
-        created = 0
-        errors = []
-        excluded = self.config.get('exclude', ['created_at', 'updated_at', 'deleted_at'])
-        valid_fields = [f.name for f in self.model._meta.fields if f.name not in excluded and not f.auto_created]
-        for i, row in enumerate(reader, start=2):
-            data = {k.strip(): v.strip() for k, v in row.items() if k and k.strip() in valid_fields}
-            try:
-                self.model.objects.create(**data)
-                created += 1
-            except Exception as e:
-                errors.append(f'Row {i}: {e}')
-        if created:
-            messages.success(request, _('Imported {count} records.').format(count=created))
-        if errors:
-            for err in errors[:10]:
-                messages.error(request, err)
-        return HttpResponseRedirect(reverse_lazy('dashboard:list', kwargs={'section': self.section}))
+        upload = request.FILES.get('file')  # step 2: preview
+        if not upload or not upload.name.lower().endswith(('.xlsx', '.csv')):
+            messages.error(request, 'اختار ملف Excel (.xlsx) أو CSV.')
+            return HttpResponseRedirect(request.path)
+        if upload.size > 15 * 1024 * 1024:
+            messages.error(request, 'الملف أكبر من 15 ميجا. قسّمه على أكتر من ملف.')
+            return HttpResponseRedirect(request.path)
+        token, path = tabular.save_upload(upload)
+        try:
+            headers, rows = tabular.read_rows(path)
+        except Exception:
+            os.remove(path)
+            messages.error(request, 'مقدرتش أقرا الملف. اتأكد إنه Excel أو CSV سليم.')
+            return HttpResponseRedirect(request.path)
+        if not rows:
+            os.remove(path)
+            messages.error(request, 'الملف فاضي.')
+            return HttpResponseRedirect(request.path)
+        results, problem = self.table().check(rows, headers)
+        if problem:
+            os.remove(path)
+            messages.error(request, problem)
+            return HttpResponseRedirect(request.path)
+        request.session['dashboard_import'] = {'token': token, 'section': self.section}
+        ctx = self.get_context_data(
+            preview=True, token=token, filename=upload.name,
+            rows=[{'number': n, 'action': a, 'label': l, 'errors': e} for n, a, l, e, _ in results[:self.PREVIEW_ROWS]],
+            total=len(results), more=max(0, len(results) - self.PREVIEW_ROWS),
+            created=sum(1 for r in results if r[1] == 'create' and not r[3]),
+            updated=sum(1 for r in results if r[1] == 'update' and not r[3]),
+            bad=sum(1 for r in results if r[3]),
+            truncated=len(rows) > tabular.MAX_IMPORT,
+        )
+        return self.render_to_response(ctx)
 
 
 class QuestionBaseView(StaffRequiredMixin):
-    """Base for the custom question create/update views."""
+    """One page for a question: text, picture, options with the correct one, classification, status."""
 
     required_perm = None
-
-    def test_func(self):
-        return super().test_func() and can(self.request.user, self.required_perm)
-
     model = Question
     form_class = QuestionForm
     template_name = 'dashboard/questions/form.html'
 
+    def test_func(self):
+        return super().test_func() and can(self.request.user, self.required_perm)
+
     def get_context_data(self, **kwargs):
+        from apps.dashboard.exam_forms import LETTERS
         ctx = super().get_context_data(**kwargs)
+        formset = ctx.get('answer_formset') or answer_formset(instance=getattr(self, 'object', None))
+        ctx['answer_formset'] = formset
         ctx['section'] = 'questions'
         ctx['config'] = get_config('questions')
-        ctx['answer_formset'] = ctx.get('answer_formset') or self.get_answer_formset()
+        ctx['letters'] = LETTERS
+        filled = [i for i, f in enumerate(formset.forms)
+                  if (f.instance.pk) or (f.is_bound and f.data.get(f.add_prefix('answer_option'), '').strip())]
+        ctx['visible_options'] = max(4, (max(filled) + 1) if filled else 0)
+        ctx['option_rows'] = [{'form': f, 'letter': LETTERS[i], 'index': i} for i, f in enumerate(formset.forms)]
+        ctx['correct'] = str(formset.correct) if formset.correct is not None else ''
+        cats = Category.objects.filter(level__in=(1, 2, 3)).order_by('order', 'name').values('id', 'name', 'level', 'parent_id')
+        ctx['category_tree'] = list(cats)
+        ctx['list_url'] = reverse('dashboard:list', args=['questions'])
+        ctx['can_add_question'] = can(self.request.user, 'exams.add_question')
         return ctx
 
-    def get_answer_formset(self):
-        raise NotImplementedError
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object() if kwargs.get('pk') else None
+        form = self.get_form()
+        formset = answer_formset(request.POST, instance=self.object)
+        if form.is_valid() and formset.is_valid():
+            with transaction.atomic():
+                self.object = form.save()
+                formset.instance = self.object
+                formset.save()
+                correct = formset.correct_form.instance
+                if self.object.correct_answer_id != correct.pk:
+                    self.object.correct_answer = correct
+                    self.object.save(update_fields=['correct_answer'])
+            return self.done(form)
+        messages.error(request, 'فيه حاجات محتاجة تتصلّح، بصّ على الأحمر تحت.')
+        return self.render_to_response(self.get_context_data(form=form, answer_formset=formset))
 
-    def _save_correct_answer(self, question, formset):
-        """Set question.correct_answer based on the selected correct answer row."""
-        for form in formset.forms:
-            if form.cleaned_data.get('DELETE'):
-                continue
-            if form.cleaned_data.get('is_correct'):
-                question.correct_answer = form.instance
-                question.save(update_fields=['correct_answer'])
-                return
+    def done(self, form):
+        if self.request.POST.get('next') == 'add' and can(self.request.user, 'exams.add_question'):
+            keep = {name: form.cleaned_data[name].pk for name in ('category', 'sub_category', 'sub_subcategory')
+                    if form.cleaned_data.get(name)}
+            if form.cleaned_data.get('difficulty'):
+                keep['difficulty'] = form.cleaned_data['difficulty']
+            messages.success(self.request, f'اتحفظ السؤال رقم {self.object.pk}. اكتب اللي بعده (نفس التصنيف).')
+            from urllib.parse import urlencode
+            return HttpResponseRedirect(reverse('dashboard:question_create') + ('?' + urlencode(keep) if keep else ''))
+        messages.success(self.request, f'اتحفظ السؤال رقم {self.object.pk}.')
+        if self.request.POST.get('next') == 'stay':
+            return HttpResponseRedirect(reverse('dashboard:question_update', args=[self.object.pk]))
+        return HttpResponseRedirect(reverse('dashboard:list', args=['questions']))
 
 
 class QuestionCreateView(QuestionBaseView, CreateView):
-    """Custom create view for questions with inline answers."""
-
     required_perm = 'exams.add_question'
 
-    def get_answer_formset(self):
-        return AnswerFormSet(prefix='answers')
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        if self.request.method == 'GET':
-            ctx['answer_formset'] = self.get_answer_formset()
-        return ctx
-
-    def post(self, request, *args, **kwargs):
-        self.object = None
-        form = self.get_form()
-        formset = AnswerFormSet(request.POST, prefix='answers')
-        if form.is_valid() and formset.is_valid():
-            return self.form_valid(form, formset)
-        return self.form_invalid(form, formset)
-
-    def form_valid(self, form, formset):
-        self.object = form.save()
-        formset.instance = self.object
-        formset.save()
-        self._save_correct_answer(self.object, formset)
-        return HttpResponseRedirect(self.get_success_url())
-
-    def form_invalid(self, form, formset):
-        return self.render_to_response(self.get_context_data(form=form, answer_formset=formset))
-
-    def get_success_url(self):
-        return reverse_lazy('dashboard:list', kwargs={'section': 'questions'})
+    def get_initial(self):
+        initial = super().get_initial()
+        for name in ('category', 'sub_category', 'sub_subcategory', 'difficulty'):
+            value = self.request.GET.get(name)
+            if value and value.isdigit():
+                initial[name] = int(value)
+        return initial
 
 
 class QuestionUpdateView(QuestionBaseView, UpdateView):
-    """Custom update view for questions with inline answers."""
-
     required_perm = 'exams.change_question'
-
-    def get_answer_formset(self):
-        kwargs = {'instance': self.object, 'prefix': 'answers'}
-        formset = AnswerFormSet(**kwargs)
-        for form in formset.forms:
-            form.initial['is_correct'] = (self.object.correct_answer_id == form.instance.pk)
-        return formset
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        if self.request.method == 'GET':
-            ctx['answer_formset'] = self.get_answer_formset()
-        return ctx
-
-    def post(self, request, *args, **kwargs):
-        self.object = self.get_object()
-        form = self.get_form()
-        formset = AnswerFormSet(request.POST, instance=self.object, prefix='answers')
-        if form.is_valid() and formset.is_valid():
-            return self.form_valid(form, formset)
-        return self.form_invalid(form, formset)
-
-    def form_valid(self, form, formset):
-        self.object = form.save()
-        formset.save()
-        self._save_correct_answer(self.object, formset)
-        return HttpResponseRedirect(self.get_success_url())
-
-    def form_invalid(self, form, formset):
-        return self.render_to_response(self.get_context_data(form=form, answer_formset=formset))
-
-    def get_success_url(self):
-        return reverse_lazy('dashboard:list', kwargs={'section': 'questions'})
