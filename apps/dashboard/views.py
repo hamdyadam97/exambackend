@@ -33,6 +33,15 @@ class StaffRequiredMixin(UserPassesTestMixin):
         return user.is_active and (user.is_staff or user.is_admin())
 
 
+# What a staff role may see on the overview and reports pages.
+MONEY_PERM = 'payments.view_paymenttransaction'
+USERS_PERM = 'users.view_user'
+
+
+def can(user, perm):
+    return user.is_superuser or user.has_perm(perm)
+
+
 @method_decorator(staff_member_required, name='dispatch')
 class DashboardView(TemplateView):
     template_name = 'dashboard/index.html'
@@ -66,8 +75,13 @@ class DashboardView(TemplateView):
             'pass_rate': self._compute_pass_rate(),
         }
 
-        ctx['recent_users'] = User.objects.filter(deleted_at__isnull=True).order_by('-date_joined')[:8]
-        ctx['recent_transactions'] = PaymentTransaction.objects.select_related('user', 'package').order_by('-created_at')[:8]
+        user = self.request.user
+        ctx['can_money'] = can(user, MONEY_PERM)
+        ctx['can_users'] = can(user, USERS_PERM)
+        if not ctx['can_money']:
+            ctx['stats']['revenue'] = 0
+        ctx['recent_users'] = User.objects.filter(deleted_at__isnull=True).order_by('-date_joined')[:8] if ctx['can_users'] else []
+        ctx['recent_transactions'] = PaymentTransaction.objects.select_related('user', 'package').order_by('-created_at')[:8] if ctx['can_money'] else []
         ctx['recent_subscriptions'] = UserPackage.objects.select_related('user', 'package').order_by('-created_at')[:8]
         ctx['recent_trails'] = ExamTrail.objects.select_related('user').order_by('-created_at')[:8]
 
@@ -99,7 +113,7 @@ class DashboardView(TemplateView):
         )
 
         ctx['users_chart'] = [users_daily.get(d, 0) for d in ctx['chart_labels']]
-        ctx['transactions_chart'] = [transactions_daily.get(d, 0) for d in ctx['chart_labels']]
+        ctx['transactions_chart'] = [transactions_daily.get(d, 0) if ctx['can_money'] else 0 for d in ctx['chart_labels']]
         ctx['trails_chart'] = [trails_daily.get(d, 0) for d in ctx['chart_labels']]
 
         ctx['stats']['users_growth_subtext'] = _('+{count} in last 30 days').format(count=ctx['stats']['users_last_30'])
@@ -119,6 +133,12 @@ class DashboardView(TemplateView):
 @method_decorator(staff_member_required, name='dispatch')
 class ReportsView(TemplateView):
     template_name = 'dashboard/reports/index.html'
+
+    def dispatch(self, request, *args, **kwargs):
+        # Revenue and the students ranking: admins and accountants only.
+        if request.user.is_authenticated and not can(request.user, MONEY_PERM):
+            raise Http404('Permission denied')
+        return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
@@ -240,9 +260,18 @@ class ModelCRUDMixin(StaffRequiredMixin):
         perm = f"{self.model_meta.app_label}.{codename}_{self.model_meta.model_name}"
         return self.request.user.has_perm(perm) or self.request.user.is_superuser
 
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        # Only the owner (superuser) can make superusers or hand out roles.
+        if self.model == User and not self.request.user.is_superuser:
+            form.fields.pop('is_superuser', None)
+            form.fields.pop('groups', None)
+        return form
+
 
 class ModelListView(ModelCRUDMixin, ListView):
     template_name = 'dashboard/crud/list.html'
+    required_permission = 'view'
     paginate_by = 25
     context_object_name = 'object_list'
 
@@ -562,6 +591,11 @@ class ModelImportView(ModelCRUDMixin, TemplateView):
 class QuestionBaseView(StaffRequiredMixin):
     """Base for the custom question create/update views."""
 
+    required_perm = None
+
+    def test_func(self):
+        return super().test_func() and can(self.request.user, self.required_perm)
+
     model = Question
     form_class = QuestionForm
     template_name = 'dashboard/questions/form.html'
@@ -589,6 +623,8 @@ class QuestionBaseView(StaffRequiredMixin):
 
 class QuestionCreateView(QuestionBaseView, CreateView):
     """Custom create view for questions with inline answers."""
+
+    required_perm = 'exams.add_question'
 
     def get_answer_formset(self):
         return AnswerFormSet(prefix='answers')
@@ -623,6 +659,8 @@ class QuestionCreateView(QuestionBaseView, CreateView):
 
 class QuestionUpdateView(QuestionBaseView, UpdateView):
     """Custom update view for questions with inline answers."""
+
+    required_perm = 'exams.change_question'
 
     def get_answer_formset(self):
         kwargs = {'instance': self.object, 'prefix': 'answers'}

@@ -46,12 +46,12 @@
         <i class="fa-solid fa-chevron-down text-xs text-slate-400 hidden lg:block"></i>
       </button>
       <div x-show="open" x-transition class="absolute {% if LANGUAGE_CODE == 'ar' %}left-0{% else %}right-0{% endif %} mt-2 w-48 admin-card rounded-xl shadow-lg border py-1 z-50">
-        <a href="{% url 'dashboard:update' section='users' pk=request.user.pk %}" class="block px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700">
+        {% if perms.users.change_user %}<a href="{% url 'dashboard:update' section='users' pk=request.user.pk %}" class="block px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700">
           <i class="fa-regular fa-user me-2"></i>{% trans "Profile" %}
-        </a>
-        <a href="{% url 'dashboard:list' section='settings' %}" class="block px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700">
+        </a>{% endif %}
+        {% if perms.content.view_setting %}<a href="{% url 'dashboard:list' section='settings' %}" class="block px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700">
           <i class="fa-solid fa-sliders me-2"></i>{% trans "Settings" %}
-        </a>
+        </a>{% endif %}
         <a href="{% url 'rootsadmin:password_change' %}" class="block px-4 py-2 text-sm hover:bg-slate-50 dark:hover:bg-slate-700">
           <i class="fa-solid fa-key me-2"></i>{% trans "Change password" %}
         </a>

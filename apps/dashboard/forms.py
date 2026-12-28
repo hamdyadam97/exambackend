@@ -83,9 +83,12 @@ class UserDashboardForm(BaseDashboardForm):
         model = User
         fields = [
             'phone', 'first_name', 'last_name', 'email',
-            'role_type', 'status', 'is_staff', 'is_superuser',
+            'role_type', 'status', 'is_staff', 'is_superuser', 'groups',
             'is_phone_verified', 'is_email_verified',
         ]
+        widgets = {'groups': forms.CheckboxSelectMultiple}
+        labels = {'groups': 'الصلاحيات (الدور)'}
+        help_texts = {'groups': 'مدير / محاسب / إدخال بيانات. لازم كمان تعلّم "موظف" عشان يقدر يدخل لوحة الإدارة.'}
 
     def clean(self):
         cleaned = super().clean()

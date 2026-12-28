@@ -77,3 +77,55 @@ class DashboardLogoutTests(TestCase):
         res = client.post('/system-admin/logout/')
         self.assertRedirects(res, '/system-admin/login/?next=/admin/', fetch_redirect_response=False)
         self.assertEqual(client.get('/admin/').status_code, 302)  # really logged out
+
+
+class DashboardRolesTests(TestCase):
+    """Each staff role only reaches its own part of the dashboard."""
+
+    def setUp(self):
+        from django.contrib.auth.models import Group
+        from django.core.management import call_command
+        call_command('setup_roles', stdout=__import__('io').StringIO())
+        self.users = {}
+        for i, role in enumerate(('مدير', 'محاسب', 'إدخال بيانات'), start=1):
+            user = User.objects.create_user(phone=f'+96279000010{i}', password='x12345678', email=f'r{i}@t.com', is_staff=True)
+            user.groups.add(Group.objects.get(name=role))
+            self.users[role] = user
+
+    def client_for(self, role):
+        client = Client()
+        client.force_login(self.users[role])
+        return client
+
+    def test_data_entry_reaches_only_the_question_bank(self):
+        c = self.client_for('إدخال بيانات')
+        for url in ('/admin/questions/', '/admin/questions/create/', '/admin/categories/', '/admin/answers/'):
+            self.assertEqual(c.get(url).status_code, 200, url)
+        for url in ('/admin/users/', '/admin/transactions/', '/admin/invoices/', '/admin/reports/', '/admin/settings/'):
+            self.assertEqual(c.get(url).status_code, 404, url)
+        page = c.get('/admin/').content.decode()
+        for link in ('href="/admin/transactions/"', 'href="/admin/users/"', '/admin/settings/', f'/admin/users/{self.users["إدخال بيانات"].pk}/edit/'):
+            self.assertNotIn(link, page)
+        self.assertEqual(c.get('/admin/questions/1/delete/').status_code, 404)
+
+    def test_accountant_reaches_money_not_questions(self):
+        c = self.client_for('محاسب')
+        for url in ('/admin/transactions/', '/admin/invoices/', '/admin/discount_codes/', '/admin/subscriptions/', '/admin/users/', '/admin/reports/'):
+            self.assertEqual(c.get(url).status_code, 200, url)
+        for url in ('/admin/questions/', '/admin/questions/create/', '/admin/settings/', '/admin/users/create/'):
+            self.assertIn(c.get(url).status_code, (403, 404), url)
+
+    def test_admin_reaches_everything_but_cannot_make_superusers(self):
+        c = self.client_for('مدير')
+        for url in ('/admin/questions/', '/admin/users/', '/admin/transactions/', '/admin/settings/', '/admin/reports/'):
+            self.assertEqual(c.get(url).status_code, 200, url)
+        form = c.get('/admin/users/create/').content.decode()
+        self.assertNotIn('name="is_superuser"', form)
+        self.assertNotIn('name="groups"', form)
+
+    def test_owner_can_hand_out_roles(self):
+        owner = User.objects.create_superuser(phone='+962790000199', password='x12345678', email='o@t.com')
+        c = Client()
+        c.force_login(owner)
+        form = c.get('/admin/users/create/').content.decode()
+        self.assertIn('name="groups"', form)

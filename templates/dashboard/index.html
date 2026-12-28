@@ -11,7 +11,7 @@
   {% include "dashboard/partials/stat_card.html" with label=_('Total Questions') value=stats.questions icon='fa-circle-question' icon_bg='bg-emerald-50 dark:bg-emerald-900/30' icon_color='text-emerald-600 dark:text-emerald-400' %}
   {% include "dashboard/partials/stat_card.html" with label=_('Total Exams') value=stats.exams icon='fa-file-lines' icon_bg='bg-amber-50 dark:bg-amber-900/30' icon_color='text-amber-600 dark:text-amber-400' %}
   {% include "dashboard/partials/stat_card.html" with label=_('Active Subscriptions') value=stats.active_subscriptions icon='fa-credit-card' icon_bg='bg-cyan-50 dark:bg-cyan-900/30' icon_color='text-cyan-600 dark:text-cyan-400' %}
-  {% include "dashboard/partials/stat_card.html" with label=_('Revenue') value='$'|add:stats.revenue|floatformat:2 icon='fa-sack-dollar' icon_bg='bg-rose-50 dark:bg-rose-900/30' icon_color='text-rose-600 dark:text-rose-400' subtext=stats.transactions_subtext %}
+  {% if can_money %}{% include "dashboard/partials/stat_card.html" with label=_('Revenue') value='$'|add:stats.revenue|floatformat:2 icon='fa-sack-dollar' icon_bg='bg-rose-50 dark:bg-rose-900/30' icon_color='text-rose-600 dark:text-rose-400' subtext=stats.transactions_subtext %}{% endif %}
   {% include "dashboard/partials/stat_card.html" with label=_('Pass Rate') value=stats.pass_rate|add:'%' icon='fa-chart-line' icon_bg='bg-green-50 dark:bg-green-900/30' icon_color='text-green-600 dark:text-green-400' %}
   {% include "dashboard/partials/stat_card.html" with label=_('Open Support') value=stats.open_support icon='fa-headset' icon_bg='bg-pink-50 dark:bg-pink-900/30' icon_color='text-pink-600 dark:text-pink-400' %}
 </div>
@@ -57,7 +57,7 @@
 
 <!-- Recent Data -->
 <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
-  <!-- Latest Students -->
+  {% if can_users %}<!-- Latest Students -->
   <div class="admin-card rounded-2xl shadow-sm overflow-hidden">
     <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
       <h2 class="text-base font-bold text-slate-800 dark:text-slate-100">{% trans "Latest Students" %}</h2>
@@ -87,9 +87,9 @@
         </tbody>
       </table>
     </div>
-  </div>
+  </div>{% endif %}
 
-  <!-- Latest Transactions -->
+  {% if can_money %}<!-- Latest Transactions -->
   <div class="admin-card rounded-2xl shadow-sm overflow-hidden">
     <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between">
       <h2 class="text-base font-bold text-slate-800 dark:text-slate-100">{% trans "Latest Transactions" %}</h2>
@@ -125,7 +125,7 @@
         </tbody>
       </table>
     </div>
-  </div>
+  </div>{% endif %}
 </div>
 
 {% endblock content %}
