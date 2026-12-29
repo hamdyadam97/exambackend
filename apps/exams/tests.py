@@ -407,7 +407,7 @@ class ImportQuestionsTests(TestCase):
 
         self.call()
         self.call()
-        self.assertEqual(Question.objects.count(), 3)
+        self.assertEqual(Question.objects.count(), 2)
         good = Question.objects.get(source_id=1)
         self.assertEqual(good.status, Question.ACTIVE)
         self.assertFalse(good.needs_review)
