@@ -793,6 +793,8 @@ class ImportLegacyQuestionsTests(TestCase):
             rec(78004, '<p>Already here: a question about anemia in adults</p>', uworld, a_images=['78004.png']),
             # Same short stem as a bank question, other options: a different question.
             rec(78005, '<p>All these statements are true except:</p>', uworld, options=['<p>x</p>', '<p>y</p>', '<p>z</p>']),
+            # In the bank, but under another exam: these students would not see it, so it is added.
+            rec(78006, '<p>Already here: a question about anemia in adults</p>', ['Medical Students', 'University of Jordan', '4th y']),
         ]
         generic = Question.objects.create(text_question='<p>All these statements are true except:</p>', category=root, sub_category=sub)
         for o in ('<p>a</p>', '<p>b</p>', '<p>c</p>'):
@@ -825,7 +827,8 @@ class ImportLegacyQuestionsTests(TestCase):
             self.call('--apply')
         self.dental.refresh_from_db()
         self.assertEqual(self.dental.source_id, 26001)  # its real old id
-        self.assertEqual(Question.objects.count(), 7)
+        self.assertEqual(Question.objects.count(), 8)
+        self.assertEqual(Question.objects.get(source_id=78006).category.name, 'Medical Students')
         self.assertEqual(Question.objects.get(source_id=78005).answers.first().answer_option, '<p>x</p>')
 
         peds = Question.objects.get(source_id=78001)
@@ -861,3 +864,10 @@ class ImportLegacyQuestionsTests(TestCase):
         request = RequestFactory().get('/')
         self.assertEqual(build_asset_url(request, 'question_images', 'https://cdn.test/a.png'), 'https://cdn.test/a.png')
         self.assertEqual(build_asset_url(request, 'question_images', 'a.png'), 'http://testserver/storage/question_images/a.png')
+
+    def test_same_text_ignores_old_numbering(self):
+        from apps.exams.management.commands.import_legacy_questions import same_text, text_key
+
+        self.assertTrue(same_text(text_key('40. What are the 3 stages?'), text_key('What are the 3 stages?')))
+        self.assertTrue(same_text(text_key('anti\u00e2D immunoglobulin'), text_key('antiD immunoglobulin')))
+        self.assertFalse(same_text(text_key('Which root canal filling?'), text_key('Which drug causes asthma?')))

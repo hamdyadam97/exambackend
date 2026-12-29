@@ -35,6 +35,7 @@ from apps.exams.models import Answer, Question
 
 MARKER = 'legacy_questions_import'
 MEDIA_DIR = 'questions/legacy'
+UWORLD_ROOT, STUDENTS_ROOT = 'UWORLD', 'Medical Students'
 UWORLD_SUBJECT = {'surgery': 'Surgery', 'internal medicine': 'Internal Medicine', 'pediatric': 'Pediatrics'}
 CHUNK = 1000
 
@@ -52,14 +53,31 @@ def option_keys(options):
     return [text_key(o, 60) for o in options]
 
 
+def _bare(text):
+    """Without a question number in front ("40what are ...") or broken accented letters ("antiâd")."""
+    return re.sub(r'^\d+', '', re.sub('[\u00c0-\u00ff]', '', text))
+
+
+def same_text(text_a, text_b):
+    """One may be a cleaned copy of the other."""
+    if text_a != text_b:
+        text_a, text_b = _bare(text_a), _bare(text_b)
+    return text_a == text_b or (len(text_a) >= 60 and len(text_b) >= 60 and (text_a[:60] in text_b or text_b[:60] in text_a))
+
+
+def same_option(a, b):
+    """The bank's options lost the old "a." / "b." in front when they were cleaned."""
+    return a == b or (a[:1] in 'abcde' and a[1:] == b) or (b[:1] in 'abcde' and b[1:] == a)
+
+
 def alike(text_a, options_a, text_b, options_b):
-    """The same question: the same text (one may be a cleaned copy of the other) and, when both have
-    options, at least half of them in common. Stems like "All these are true except:" differ only in options."""
-    if text_a != text_b and not (len(text_a) >= 60 and len(text_b) >= 60 and (text_a[:60] in text_b or text_b[:60] in text_a)):
+    """The same question: the same text and, when both have options, at least half of them in common.
+    Stems like "All these are true except:" differ only in their options."""
+    if not same_text(text_a, text_b):
         return False
     if not options_a or not options_b:
         return True
-    common = len(set(options_a) & set(options_b))
+    common = sum(1 for a in options_a if any(same_option(a, b) for b in options_b))
     return common * 2 >= min(len(options_a), len(options_b))
 
 
@@ -130,7 +148,7 @@ class Command(BaseCommand):
         used = {q.source_id for q in bank}
         wrong = []
         for q in bank:
-            if q.source_id in old and not alike(text_key(q.text_question), options.get(q.id, []), *old[q.source_id]):
+            if q.source_id in old and not same_text(text_key(q.text_question), old[q.source_id][0]):
                 wrong.append(q)
                 used.discard(q.source_id)
         assigned = []
@@ -156,17 +174,21 @@ class Command(BaseCommand):
         topics = {(t.section_id, t.topic): t.id for t in QuestionsTopic.objects.all()}
         clinical = sorted(name[2] for name in nodes if len(name) == 3 and name[:2] == ('Medical Students', 'Clinical'))
         bank, options = Index(), self.bank_options()
-        for pk, text in Question.objects.values_list('id', 'text_question').iterator(chunk_size=5000):
+        root_of = {}
+        for pk, text, root in Question.objects.values_list('id', 'text_question', 'category_id').iterator(chunk_size=5000):
             bank.add(pk, text_key(text), options.get(pk, []))
+            root_of[pk] = root
         added = Index()
         used = set(Question.objects.filter(source_id__isnull=False).values_list('source_id', flat=True))
 
         todo, later = [], []
         for rec in self.records:
             key, opts = text_key(rec['text']), option_keys(rec['options'])
-            existing = next(iter(bank.find(key, opts)), None) if key else None
+            root = nodes[(UWORLD_ROOT if rec['old_path'][0] == 'UWORLD' else STUDENTS_ROOT,)]
+            # Only a copy in the same exam counts: one under another exam is not seen by these students.
+            existing = next((pk for pk in bank.find(key, opts) if root_of[pk] == root), None) if key else None
             if existing:
-                self.r['2 already in the bank (same text), not added again'] += 1
+                self.r['2 already in the bank (same exam, same text), not added again'] += 1
                 if rec['q_images'] or rec['a_images']:
                     later.append((existing, rec))
                 continue
