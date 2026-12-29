@@ -106,4 +106,8 @@ def rearrange_tele_input_data(data):
 def build_asset_url(request, path_segment, filename):
     if not filename:
         return None
+    if filename.startswith(('http://', 'https://')):
+        return filename
+    if filename.startswith('/'):
+        return request.build_absolute_uri(filename)
     return request.build_absolute_uri(f'/storage/{path_segment}/{filename}')

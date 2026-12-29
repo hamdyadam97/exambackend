@@ -754,3 +754,103 @@ class ExamListApiTests(TestCase):
         self.assertEqual((item['score'], item['path']), (90.0, ['Board', 'Pediatrics']))
         self.assertEqual(item['categories'], [{'id': item['categories'][0]['id'], 'name': 'Board'}])  # no subtree
         self.assertIsNone(next(e for e in data['exams'] if e['id'] == self.running.id)['score'])
+
+
+class ImportLegacyQuestionsTests(TestCase):
+    """manage.py import_legacy_questions: questions added on the old platform after the restore, with images."""
+
+    def setUp(self):
+        import gzip
+        import json
+        import os
+        import tempfile
+        from django.core.management import call_command
+
+        call_command('seed_taxonomy', verbosity=0)
+        self.dir = tempfile.mkdtemp()
+        self.media = tempfile.mkdtemp()
+        root = Category.objects.get(name='UWORLD', parent=None)
+        sub = root.children.get(name='Step 2')
+        # Bank question imported from old id 78001, which the old platform later gave to other content.
+        self.dental = Question.objects.create(text_question='<p>Which material fills a root canal best today?</p>',
+                                              source_id=78001, category=root, sub_category=sub)
+        self.same = Question.objects.create(text_question='<p>Already here: a question about anemia in adults</p>',
+                                            source_id=20001, category=root, sub_category=sub)
+
+        def rec(old_id, text, path, **kw):
+            from apps.exams.management.commands.import_legacy_questions import text_key
+            return {'old_id': old_id, 'key': text_key(text), 'text': text, 'options': ['<p>a</p>', '<p>b</p>', '<p>c</p>'],
+                    'correct': 1, 'explanation': '<p>why</p>', 'hint': None, 'old_path': path, 'fixed_order': False,
+                    'question_has_image': False, 'answer_has_image': False, 'q_images': [], 'a_images': [], **kw}
+        uworld = ['UWORLD', 'Step2', 'Pediatric']
+        records = [
+            rec(78001, '<p>A 3-year-old boy with fever and a rash on his trunk</p>', uworld,
+                question_has_image=True, q_images=['78001.jpg'], a_images=['78001_1.png', '78001_2.png']),
+            rec(78002, '<p>A 30-year-old pregnant woman at 30 weeks of gestation with painless vaginal bleeding from the placenta</p>',
+                ['Medical Students', 'University of Jordan', '5th y']),
+            rec(78003, '<p>A man with chest pain and an image we lost</p>', ['UWORLD', 'Step2', 'Internal medicine'],
+                question_has_image=True),
+            rec(78004, '<p>Already here: a question about anemia in adults</p>', uworld, a_images=['78004.png']),
+        ]
+        with gzip.open(f'{self.dir}/new_questions.json.gz', 'wt', encoding='utf-8') as f:
+            json.dump(records, f)
+        old_keys = [[r['old_id'], r['key'], False] for r in records] + [
+            [26001, rec(0, self.dental.text_question, uworld)['key'], False]]
+        with gzip.open(f'{self.dir}/old_keys.json.gz', 'wt', encoding='utf-8') as f:
+            json.dump(old_keys, f)
+        for kind, names in (('q', ['78001.jpg']), ('a', ['78001_1.png', '78001_2.png', '78004.png'])):
+            os.makedirs(f'{self.dir}/media/{kind}')
+            for n in names:
+                open(f'{self.dir}/media/{kind}/{n}', 'wb').write(b'x')
+        self.call = lambda *a: call_command('import_legacy_questions', self.dir, '--site', 'https://site.test', *a, verbosity=0)
+
+    def test_dry_run_changes_nothing(self):
+        self.call()
+        self.assertEqual(Question.objects.count(), 2)
+        self.dental.refresh_from_db()
+        self.assertEqual(self.dental.source_id, 78001)
+
+    def test_apply(self):
+        import os
+        from django.core.management.base import CommandError
+        from django.test import override_settings
+
+        with override_settings(MEDIA_ROOT=self.media):
+            self.call('--apply')
+        self.dental.refresh_from_db()
+        self.assertEqual(self.dental.source_id, 26001)  # its real old id
+        self.assertEqual(Question.objects.count(), 5)
+
+        peds = Question.objects.get(source_id=78001)
+        self.assertEqual((peds.category.name, peds.sub_category.name, peds.sub_subcategory.name), ('UWORLD', 'Step 2', 'Pediatrics'))
+        self.assertEqual(peds.status, Question.ACTIVE)
+        self.assertEqual(peds.question_image, 'https://site.test/media/questions/legacy/q/78001.jpg')
+        self.assertTrue(peds.question_has_image)
+        self.assertEqual(peds.notes.count('<img'), 2)
+        self.assertEqual(peds.correct_answer.answer_option, '<p>b</p>')
+        self.assertTrue(peds.exam_section_links.exists())
+        self.assertTrue(os.path.exists(os.path.join(self.media, 'questions/legacy/a/78001_2.png')))
+
+        student = Question.objects.get(source_id=78002)
+        self.assertEqual((student.category.name, student.sub_category.name), ('Medical Students', 'Clinical'))
+        self.assertEqual(student.sub_subcategory.name, 'Obstetrics and Gynecology')
+
+        lost = Question.objects.get(source_id=78003)
+        self.assertEqual(lost.status, Question.INACTIVE)
+        self.assertTrue(lost.needs_review)
+        self.assertIn('image is missing', lost.review_note)
+
+        self.same.refresh_from_db()
+        self.assertIn('/media/questions/legacy/a/78004.png', self.same.notes)
+        self.assertFalse(Question.objects.filter(source_id=78004).exists())
+
+        with self.assertRaises(CommandError):  # only once
+            self.call('--apply')
+
+    def test_absolute_image_link_is_kept(self):
+        from django.test import RequestFactory
+        from apps.core.utils import build_asset_url
+
+        request = RequestFactory().get('/')
+        self.assertEqual(build_asset_url(request, 'question_images', 'https://cdn.test/a.png'), 'https://cdn.test/a.png')
+        self.assertEqual(build_asset_url(request, 'question_images', 'a.png'), 'http://testserver/storage/question_images/a.png')
