@@ -31,7 +31,7 @@ from django.utils import timezone
 from apps.content.models import ExamSection, QuestionsTopic, Setting
 from apps.exams.classify import classify, pick_subject, plain
 from apps.exams.management.commands.import_questions import Command as ImportQuestions
-from apps.exams.models import Question
+from apps.exams.models import Answer, Question
 
 MARKER = 'legacy_questions_import'
 MEDIA_DIR = 'questions/legacy'
@@ -43,15 +43,37 @@ class Rollback(Exception):
     pass
 
 
-def text_key(text):
+def text_key(text, size=400):
     text = unescape(re.sub(r'<[^>]+>', ' ', str(text or '')))
-    return re.sub(r'[\W_]+', '', text.lower())[:120]
+    return re.sub(r'[\W_]+', '', text.lower())[:size]
 
 
-def same_text(a, b):
-    if a[:80] == b[:80]:
+def option_keys(options):
+    return [text_key(o, 60) for o in options]
+
+
+def alike(text_a, options_a, text_b, options_b):
+    """The same question: the same text (one may be a cleaned copy of the other) and, when both have
+    options, at least half of them in common. Stems like "All these are true except:" differ only in options."""
+    if text_a != text_b and not (len(text_a) >= 60 and len(text_b) >= 60 and (text_a[:60] in text_b or text_b[:60] in text_a)):
+        return False
+    if not options_a or not options_b:
         return True
-    return len(a) >= 20 and len(b) >= 20 and (a[:40] in b or b[:40] in a)
+    common = len(set(options_a) & set(options_b))
+    return common * 2 >= min(len(options_a), len(options_b))
+
+
+class Index:
+    """Find a question alike a given one (looked up by the start of its text)."""
+
+    def __init__(self):
+        self.by_start = defaultdict(list)
+
+    def add(self, ident, text, options):
+        self.by_start[text[:60]].append((ident, text, options))
+
+    def find(self, text, options, skip=()):
+        return [i for i, t, o in self.by_start.get(text[:60], ()) if i not in skip and alike(text, options, t, o)]
 
 
 def img_tag(url):
@@ -98,20 +120,22 @@ class Command(BaseCommand):
 
     # ------------------------------------------------------------------ 1. source_id repair
     def repair_source_ids(self):
-        old = {i: (k, deleted) for i, k, deleted in self.old_keys}
-        by_key = defaultdict(list)
-        for i, k, deleted in sorted(self.old_keys, key=lambda o: (o[2], o[0])):  # live ones first
-            if k:
-                by_key[k[:80]].append(i)
+        old, index = {}, Index()
+        for i, text, options, deleted in sorted(self.old_keys, key=lambda o: (o[3], o[0])):  # live ones first
+            old[i] = (text, options)
+            if text:
+                index.add(i, text, options)
         bank = list(Question.objects.filter(source_id__isnull=False).only('id', 'source_id', 'text_question'))
+        options = self.bank_options()
         used = {q.source_id for q in bank}
-        wrong = [q for q in bank if q.source_id in old and not same_text(text_key(q.text_question), old[q.source_id][0])]
-        for q in wrong:
-            used.discard(q.source_id)
+        wrong = []
+        for q in bank:
+            if q.source_id in old and not alike(text_key(q.text_question), options.get(q.id, []), *old[q.source_id]):
+                wrong.append(q)
+                used.discard(q.source_id)
         assigned = []
         for q in wrong:
-            key = text_key(q.text_question)
-            pick = next((i for i in by_key.get(key[:80], ()) if i not in used), None)
+            pick = next(iter(index.find(text_key(q.text_question), options.get(q.id, []), skip=used)), None)
             self.lists['source_id_changes'].append([q.id, q.source_id, pick])
             if pick:
                 used.add(pick)
@@ -131,21 +155,27 @@ class Command(BaseCommand):
         sections = {s.name: s.id for s in ExamSection.objects.filter(category=None)}
         topics = {(t.section_id, t.topic): t.id for t in QuestionsTopic.objects.all()}
         clinical = sorted(name[2] for name in nodes if len(name) == 3 and name[:2] == ('Medical Students', 'Clinical'))
-        bank_by_key = {}
+        bank, options = Index(), self.bank_options()
         for pk, text in Question.objects.values_list('id', 'text_question').iterator(chunk_size=5000):
-            bank_by_key.setdefault(text_key(text)[:80], pk)
+            bank.add(pk, text_key(text), options.get(pk, []))
+        added = Index()
         used = set(Question.objects.filter(source_id__isnull=False).values_list('source_id', flat=True))
 
-        todo, later, new_keys = [], [], set()
+        todo, later = [], []
         for rec in self.records:
-            existing = bank_by_key.get(rec['key'][:80]) if rec['key'] else None
+            key, opts = text_key(rec['text']), option_keys(rec['options'])
+            existing = next(iter(bank.find(key, opts)), None) if key else None
             if existing:
                 self.r['2 already in the bank (same text), not added again'] += 1
                 if rec['q_images'] or rec['a_images']:
                     later.append((existing, rec))
                 continue
-            if rec['key'] and rec['key'][:80] in new_keys:
+            twin = next(iter(added.find(key, opts)), None) if key else None
+            if twin:
                 self.r['2 skipped: the same question twice in the old platform'] += 1
+                first = twin[0]
+                if not (first['q_images'] or first['a_images']):  # keep the copy's images
+                    first['q_images'], first['a_images'] = rec['q_images'], rec['a_images']
                 continue
             if rec['old_id'] in used:
                 self.r['2 skipped: old id held by another question'] += 1
@@ -154,8 +184,8 @@ class Command(BaseCommand):
             r = self.prepare(rec, clinical)
             ids = tuple(nodes[tuple(r['path'][:n])] if r['path'][n - 1] else None for n in (1, 2, 3))
             todo.append((r, ids))
-            if rec['key']:
-                new_keys.add(rec['key'][:80])
+            if key:
+                added.by_start[key[:60]].append(((r,), key, opts))
 
         for start in range(0, len(todo), CHUNK):
             ImportQuestions.create_chunk(todo[start:start + CHUNK], sections, topics)
@@ -180,6 +210,13 @@ class Command(BaseCommand):
             changed.append(q)
         Question.objects.bulk_update(changed, ['question_image', 'question_has_image', 'text_question', 'notes'], batch_size=CHUNK)
         self.r['3 images given to bank questions that had the text without them'] = len(changed)
+
+    @staticmethod
+    def bank_options():
+        options = defaultdict(list)
+        for question_id, option in Answer.objects.order_by('id').values_list('question_id', 'answer_option').iterator(chunk_size=20000):
+            options[question_id].append(text_key(option, 60))
+        return options
 
     def prepare(self, rec, clinical):
         root, sub, l3 = rec['old_path']

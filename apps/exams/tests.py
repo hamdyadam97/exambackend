@@ -407,7 +407,7 @@ class ImportQuestionsTests(TestCase):
 
         self.call()
         self.call()
-        self.assertEqual(Question.objects.count(), 2)
+        self.assertEqual(Question.objects.count(), 3)
         good = Question.objects.get(source_id=1)
         self.assertEqual(good.status, Question.ACTIVE)
         self.assertFalse(good.needs_review)
@@ -791,11 +791,17 @@ class ImportLegacyQuestionsTests(TestCase):
             rec(78003, '<p>A man with chest pain and an image we lost</p>', ['UWORLD', 'Step2', 'Internal medicine'],
                 question_has_image=True),
             rec(78004, '<p>Already here: a question about anemia in adults</p>', uworld, a_images=['78004.png']),
+            # Same short stem as a bank question, other options: a different question.
+            rec(78005, '<p>All these statements are true except:</p>', uworld, options=['<p>x</p>', '<p>y</p>', '<p>z</p>']),
         ]
+        generic = Question.objects.create(text_question='<p>All these statements are true except:</p>', category=root, sub_category=sub)
+        for o in ('<p>a</p>', '<p>b</p>', '<p>c</p>'):
+            Answer.objects.create(question=generic, answer_option=o)
         with gzip.open(f'{self.dir}/new_questions.json.gz', 'wt', encoding='utf-8') as f:
             json.dump(records, f)
-        old_keys = [[r['old_id'], r['key'], False] for r in records] + [
-            [26001, rec(0, self.dental.text_question, uworld)['key'], False]]
+        from apps.exams.management.commands.import_legacy_questions import option_keys, text_key
+        old_keys = [[r['old_id'], text_key(r['text']), option_keys(r['options']), False] for r in records] + [
+            [26001, text_key(self.dental.text_question), [], False]]
         with gzip.open(f'{self.dir}/old_keys.json.gz', 'wt', encoding='utf-8') as f:
             json.dump(old_keys, f)
         for kind, names in (('q', ['78001.jpg']), ('a', ['78001_1.png', '78001_2.png', '78004.png'])):
@@ -806,7 +812,7 @@ class ImportLegacyQuestionsTests(TestCase):
 
     def test_dry_run_changes_nothing(self):
         self.call()
-        self.assertEqual(Question.objects.count(), 2)
+        self.assertEqual(Question.objects.count(), 3)
         self.dental.refresh_from_db()
         self.assertEqual(self.dental.source_id, 78001)
 
@@ -819,7 +825,8 @@ class ImportLegacyQuestionsTests(TestCase):
             self.call('--apply')
         self.dental.refresh_from_db()
         self.assertEqual(self.dental.source_id, 26001)  # its real old id
-        self.assertEqual(Question.objects.count(), 5)
+        self.assertEqual(Question.objects.count(), 7)
+        self.assertEqual(Question.objects.get(source_id=78005).answers.first().answer_option, '<p>x</p>')
 
         peds = Question.objects.get(source_id=78001)
         self.assertEqual((peds.category.name, peds.sub_category.name, peds.sub_subcategory.name), ('UWORLD', 'Step 2', 'Pediatrics'))
