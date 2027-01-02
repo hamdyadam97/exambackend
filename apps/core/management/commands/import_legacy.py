@@ -22,6 +22,9 @@ Rules:
 - Packages are matched by name. Packages with no match are created inactive (hidden from the store),
   linked to the closest category so a running subscription still opens the right questions.
 - Runs once: the "legacy_import" setting records the run and blocks a second one.
+- --batch NAME imports what the old platform added since (same files, only the new rows plus the users
+  and packages they point to). Students are found again by phone, archived packages by name, and an exam
+  that already came over and went on afterwards is replaced by its newer copy. Each batch runs once.
 """
 import collections
 import gzip
@@ -141,10 +144,15 @@ class Command(BaseCommand):
         parser.add_argument('folder', help='Folder with legacy_main.json.gz and details.tsv.gz')
         parser.add_argument('--apply', action='store_true', help='Write for real (default: dry run).')
         parser.add_argument('--report', help='Write the report as JSON to this path.')
+        parser.add_argument('--batch', help='Name of a later batch: only what was added since the first import.')
 
-    def handle(self, folder, apply=False, report=None, **options):
-        if Setting.objects.filter(key=MARKER).exists():
-            raise CommandError(f'Already imported ({Setting.objects.get(key=MARKER).value}).')
+    def handle(self, folder, apply=False, report=None, batch=None, **options):
+        marker = f'{MARKER}:{batch}' if batch else MARKER
+        if batch and not Setting.objects.filter(key=MARKER).exists():
+            raise CommandError('A batch comes after the first import.')
+        if Setting.objects.filter(key=marker).exists():
+            raise CommandError(f'Already imported ({Setting.objects.get(key=marker).value}).')
+        self.batch = batch
         self.folder = folder.rstrip('/')
         self.apply = apply
         self.r = collections.OrderedDict()
@@ -165,7 +173,7 @@ class Command(BaseCommand):
                 self.content()
                 self.trails()
                 if self.apply:
-                    Setting.objects.create(key=MARKER, value=f'{self.now:%Y-%m-%d %H:%M} UTC: ' + json.dumps(self.r))
+                    Setting.objects.create(key=marker, value=f'{self.now:%Y-%m-%d %H:%M} UTC: ' + json.dumps(self.r))
                 else:
                     raise Rollback
         except Rollback:
@@ -264,7 +272,11 @@ class Command(BaseCommand):
 
         by_name = collections.defaultdict(list)
         by_base = collections.defaultdict(set)
-        for p in Package.objects.filter(deleted_at__isnull=True):
+        archived = collections.defaultdict(list)
+        for p in Package.objects.all():
+            if p.deleted_at:
+                archived[ar_norm(p.name)].append(p)
+                continue
             by_name[ar_norm(p.name)].append(p)
             if p.category_id:
                 by_base[base_name(p.name)].add(p.category_id)
@@ -292,6 +304,8 @@ class Command(BaseCommand):
         for pid in sorted(x for x in needed if x in old):
             p = old[pid]
             same = by_name.get(ar_norm(p['name']), [])
+            if not same and self.batch:  # archived by the first import
+                same = archived.get(ar_norm(p['name']), [])[:1]
             if len(same) == 1:
                 self.package_map[pid] = same[0].pk
                 self.count('packages_matched_by_name')
@@ -497,6 +511,8 @@ class Command(BaseCommand):
         qmap = dict(Question.objects.filter(source_id__isnull=False).values_list('source_id', 'pk'))
         qcats = {pk: (c, s, ss) for pk, c, s, ss in Question.objects.filter(source_id__isnull=False).values_list('pk', 'category_id', 'sub_category_id', 'sub_subcategory_id').iterator(chunk_size=20000)}
         amap = self.answer_map(qmap)
+        if self.batch:
+            self.replace_trails()
         objs = []
         for t in self.rows('exam_trails'):
             user = self.user_map.get(t['user_id'])
@@ -586,6 +602,18 @@ class Command(BaseCommand):
         ExamTrail.objects.filter(pk__in=empty).delete()
         self.r['exam_trails_dropped_empty'] = len(empty)
         self.r['exam_trails'] = len(created) - len(empty)
+
+    def replace_trails(self):
+        """An exam the first import brought over and the student went on with: drop our copy, the newer one comes in."""
+        for t in self.rows('exam_trails'):
+            user, created = self.user_map.get(t['user_id']), dt(t['created_at'])
+            if not user or not created:
+                continue
+            old = ExamTrail.objects.filter(user_id=user, created_at=created, title=(t.get('title') or 'Exam')[:255])
+            n = old.count()
+            if n:
+                old.delete()
+                self.count('exam_trails_replaced_by_newer_copy', n)
 
     # ------------------------------------------------------------------ report
     def print_report(self, path):

@@ -98,6 +98,38 @@ class ImportLegacyTests(TestCase):
         with self.assertRaises(Exception):
             self.run_import('--apply')  # runs once
 
+    def test_later_batch(self):
+        self.run_import('--apply')
+        packages = Package.objects.count()
+        with gzip.open(os.path.join(self.dir, 'legacy_main.json.gz'), 'rt', encoding='utf-8') as f:
+            data = json.load(f)
+        users = data['users']
+        sara = users['rows'][0]
+        new_user = list(sara)
+        new_user[:6] = [9, 'Nour', 'B', '962795550001', None, sara[5]]
+        users['rows'] = [sara, new_user]
+        ups = data['user_packages']
+        ups['rows'] = [[3, 9, 41, '2027-01-01', '2099-01-01', 1, '2027-01-01 00:00:00', None, None, 7, None, None, None]]
+        data['hyperpay_results']['rows'] = []
+        trails = data['exam_trails']
+        trails['rows'] = [trails['rows'][0], [91, 'New exam', 9, 1, 'tatur', 0, 'all', None, 1, 'completed', '2027-01-01 00:00:00',
+                                              None, None, 1, 1, 0]]
+        with gzip.open(os.path.join(self.dir, 'legacy_main.json.gz'), 'wt', encoding='utf-8') as f:
+            json.dump(data, f)
+        with gzip.open(os.path.join(self.dir, 'details.tsv.gz'), 'wt', encoding='utf-8') as f:
+            f.write('90\t500\t1000\t1\t\t\t\n')   # the student went back and answered again: heart, right
+            f.write('91\t500\t1000\t1\t\t\t\n')
+        self.run_import('--apply', '--batch', 'b2')
+        self.assertEqual(User.objects.filter(phone='+962791112223').count(), 1)   # found again by phone
+        nour = User.objects.get(phone='+962795550001')
+        self.assertTrue(UserPackage.objects.filter(user=nour, end_date='2099-01-01').exists())
+        self.assertEqual(Package.objects.count(), packages)                        # no duplicate package
+        trail = ExamTrail.objects.get(user__phone='+962791112223')                 # replaced, not doubled
+        self.assertEqual((trail.total_questions, trail.correct_answers), (1, 1))
+        self.assertEqual(ExamTrail.objects.get(user=nour).details.get().answer, self.a1)
+        with self.assertRaises(Exception):
+            self.run_import('--apply', '--batch', 'b2')
+
 
 class CancelledSubscriptionTests(TestCase):
     def test_cancelled_subscription_opens_nothing(self):
