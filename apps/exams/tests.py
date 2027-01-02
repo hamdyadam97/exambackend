@@ -783,6 +783,7 @@ class ImportLegacyQuestionsTests(TestCase):
                     'correct': 1, 'explanation': '<p>why</p>', 'hint': None, 'old_path': path, 'fixed_order': False,
                     'question_has_image': False, 'answer_has_image': False, 'q_images': [], 'a_images': [], **kw}
         uworld = ['UWORLD', 'Step2', 'Pediatric']
+        self.rec = rec
         records = [
             rec(78001, '<p>A 3-year-old boy with fever and a rash on his trunk</p>', uworld,
                 question_has_image=True, q_images=['78001.jpg'], a_images=['78001_1.png', '78001_2.png']),
@@ -864,6 +865,27 @@ class ImportLegacyQuestionsTests(TestCase):
         request = RequestFactory().get('/')
         self.assertEqual(build_asset_url(request, 'question_images', 'https://cdn.test/a.png'), 'https://cdn.test/a.png')
         self.assertEqual(build_asset_url(request, 'question_images', 'a.png'), 'http://testserver/storage/question_images/a.png')
+
+    def test_later_batch_with_a_video(self):
+        import gzip
+        import json
+        import os
+        from django.test import override_settings
+
+        with override_settings(MEDIA_ROOT=self.media):
+            self.call('--apply')
+            records = [self.rec(89001, '<p>A woman at 39 weeks of gestation in labour with a breech baby</p>', ['UWORLD', 'Step2', 'Obs/Gyn'],
+                                v_files=['89001.mp4'])]
+            with gzip.open(f'{self.dir}/new_questions.json.gz', 'wt', encoding='utf-8') as f:
+                json.dump(records, f)
+            os.makedirs(f'{self.dir}/media/v')
+            open(f'{self.dir}/media/v/89001.mp4', 'wb').write(b'x')
+            self.call('--apply', '--batch', 'b2')
+        q = Question.objects.get(source_id=89001)
+        self.assertEqual(q.sub_subcategory.name, 'Obstetrics and Gynecology')
+        self.assertEqual(q.video_link, 'https://site.test/media/questions/legacy/v/89001.mp4')
+        self.assertIn('<video', q.notes)
+        self.assertTrue(os.path.exists(os.path.join(self.media, 'questions/legacy/v/89001.mp4')))
 
     def test_same_text_ignores_old_numbering(self):
         from apps.exams.management.commands.import_legacy_questions import same_text, text_key

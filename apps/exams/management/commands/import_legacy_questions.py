@@ -36,7 +36,8 @@ from apps.exams.models import Answer, Question
 MARKER = 'legacy_questions_import'
 MEDIA_DIR = 'questions/legacy'
 UWORLD_ROOT, STUDENTS_ROOT = 'UWORLD', 'Medical Students'
-UWORLD_SUBJECT = {'surgery': 'Surgery', 'internal medicine': 'Internal Medicine', 'pediatric': 'Pediatrics'}
+UWORLD_SUBJECT = {'surgery': 'Surgery', 'internal medicine': 'Internal Medicine', 'pediatric': 'Pediatrics',
+                  'obs/gyn': 'Obstetrics and Gynecology'}
 CHUNK = 1000
 
 
@@ -106,10 +107,12 @@ class Command(BaseCommand):
         parser.add_argument('--site', required=True, help='Site address for image links, e.g. https://example.com')
         parser.add_argument('--apply', action='store_true', help='Write for real (default: dry run).')
         parser.add_argument('--report', help='Write the counts and lists to this JSON file.')
+        parser.add_argument('--batch', help='Name of a later batch (each batch runs once).')
 
-    def handle(self, folder, site, apply=False, report=None, **options):
-        if Setting.objects.filter(key=MARKER).exists():
-            raise CommandError(f'Already imported ({Setting.objects.get(key=MARKER).value}).')
+    def handle(self, folder, site, apply=False, report=None, batch=None, **options):
+        marker = f'{MARKER}:{batch}' if batch else MARKER
+        if Setting.objects.filter(key=marker).exists():
+            raise CommandError(f'Already imported ({Setting.objects.get(key=marker).value}).')
         self.folder = folder.rstrip('/')
         self.base_url = site.rstrip('/') + settings.MEDIA_URL + MEDIA_DIR
         with gzip.open(f'{self.folder}/new_questions.json.gz', 'rt', encoding='utf-8') as f:
@@ -124,7 +127,7 @@ class Command(BaseCommand):
                 self.import_questions()
                 if apply:
                     self.copy_media()
-                    Setting.objects.create(key=MARKER, value=f'{timezone.now():%Y-%m-%d %H:%M} UTC: ' + json.dumps(self.r))
+                    Setting.objects.create(key=marker, value=f'{timezone.now():%Y-%m-%d %H:%M} UTC: ' + json.dumps(self.r))
                 else:
                     raise Rollback
         except Rollback:
@@ -197,7 +200,7 @@ class Command(BaseCommand):
                 self.r['2 skipped: the same question twice in the old platform'] += 1
                 first = twin[0]
                 if not (first['q_images'] or first['a_images']):  # keep the copy's images
-                    first['q_images'], first['a_images'] = rec['q_images'], rec['a_images']
+                    first['q_images'], first['a_images'], first['v_files'] = rec['q_images'], rec['a_images'], rec.get('v_files', [])
                 continue
             if rec['old_id'] in used:
                 self.r['2 skipped: old id held by another question'] += 1
@@ -219,18 +222,18 @@ class Command(BaseCommand):
         new_questions = list(Question.objects.filter(source_id__in=list(by_old)))
         for q in new_questions:
             self.add_images(q, by_old[q.source_id])
-        Question.objects.bulk_update(new_questions, ['question_image', 'question_has_image', 'text_question', 'notes'], batch_size=CHUNK)
+        Question.objects.bulk_update(new_questions, ['question_image', 'question_has_image', 'text_question', 'notes', 'video_link', 'show_video'], batch_size=CHUNK)
 
         old_ones = Question.objects.in_bulk([pk for pk, _ in later])
         changed = []
         for pk, rec in later:
             q = old_ones[pk]
-            if q.question_image or '<img' in (q.text_question or '') + (q.notes or ''):
+            if q.question_image or '<img' in (q.text_question or '') + (q.notes or '') or q.video_link:
                 self.r['3 bank questions already with images, left as they are'] += 1
                 continue
             self.add_images(q, rec)
             changed.append(q)
-        Question.objects.bulk_update(changed, ['question_image', 'question_has_image', 'text_question', 'notes'], batch_size=CHUNK)
+        Question.objects.bulk_update(changed, ['question_image', 'question_has_image', 'text_question', 'notes', 'video_link', 'show_video'], batch_size=CHUNK)
         self.r['3 images given to bank questions that had the text without them'] = len(changed)
 
     @staticmethod
@@ -275,14 +278,15 @@ class Command(BaseCommand):
             'source_id': rec['old_id'], 'text': rec['text'], 'options': rec['options'], 'correct': rec['correct'],
             'explanation': rec['explanation'], 'hint': rec['hint'], 'path': path, 'fixed_order': rec['fixed_order'],
             'problems': problems, 'section': section, 'topic': topic, 'q_images': rec['q_images'], 'a_images': rec['a_images'],
+            'v_files': rec.get('v_files', []),
         }
 
     def add_images(self, q, rec):
-        q_images, a_images = rec['q_images'], rec['a_images']
-        for name in q_images + a_images:
-            kind = 'q' if name in q_images else 'a'
-            if not os.path.exists(f'{self.folder}/media/{kind}/{name}'):
-                raise CommandError(f'Image file missing in the folder: media/{kind}/{name}')
+        q_images, a_images, videos = rec['q_images'], rec['a_images'], rec.get('v_files', [])
+        for kind, names in (('q', q_images), ('a', a_images), ('v', videos)):
+            for name in names:
+                if not os.path.exists(f'{self.folder}/media/{kind}/{name}'):
+                    raise CommandError(f'File missing in the folder: media/{kind}/{name}')
         if q_images:
             q.question_image = f'{self.base_url}/q/{q_images[0]}'
             q.question_has_image = True
@@ -292,12 +296,19 @@ class Command(BaseCommand):
         if a_images:
             q.notes = (q.notes or '') + ''.join(img_tag(f'{self.base_url}/a/{n}') for n in a_images)
             self.r['3 explanation images linked'] += len(a_images)
+        if videos:  # the student pages show the explanation's HTML, not video_link
+            q.video_link, q.show_video = f'{self.base_url}/v/{videos[0]}', True
+            q.notes = (q.notes or '') + ''.join(
+                f'<p><video controls preload="metadata" style="max-width:100%" src="{self.base_url}/v/{n}"></video></p>' for n in videos)
+            self.r['3 explanation videos linked'] += len(videos)
 
     def copy_media(self):
-        for kind in ('q', 'a'):
+        for kind in ('q', 'a', 'v'):
             src = f'{self.folder}/media/{kind}'
+            if not os.path.isdir(src):
+                continue
             dst = os.path.join(settings.MEDIA_ROOT, MEDIA_DIR, kind)
             os.makedirs(dst, exist_ok=True)
             for name in os.listdir(src):
                 shutil.copy2(os.path.join(src, name), os.path.join(dst, name))
-                self.r['4 image files copied to media'] += 1
+                self.r['4 files copied to media'] += 1
